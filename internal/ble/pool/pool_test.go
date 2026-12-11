@@ -224,6 +224,32 @@ func TestOwnerSilentHandsOver(t *testing.T) {
 	}
 }
 
+// An advertisement without an RSSI (0) cannot be compared: it does not take a device over, does not erase the
+// member's last reading, and a reading takes over from an owner that has none.
+func TestAdvertWithoutRSSI(t *testing.T) {
+	p, a, b, c := newTest(t, 3)
+	got := scanning(t, p)
+	a.advert(dev, -60) // first: A owns it
+	b.advert(dev, 0)   // no RSSI: still A's
+	a.advert(dev, -61)
+	a.advert(dev, 0)   // the owner's, without a reading
+	b.advert(dev, -57) // not louder than A's last reading by 5
+	c.add(11 * time.Second)
+	b.advert(dev, 0) // A silent: B's
+	b.advert(dev, -58)
+	if want := []int8{-60, -61, 0, 0, -58}; !slices.Equal(got(), want) {
+		t.Errorf("forwarded %v, want %v", got(), want)
+	}
+
+	const dev2 = dev + 1
+	b.advert(dev2, 0)   // first, without a reading: B owns it
+	a.advert(dev2, -90) // a reading beats none: A's
+	b.advert(dev2, -88) // B now needs the margin
+	if want := []int8{0, -90}; !slices.Equal(got()[5:], want) {
+		t.Errorf("forwarded %v, want %v", got()[5:], want)
+	}
+}
+
 func TestScanStartsEveryMember(t *testing.T) {
 	p, a, b, _ := newTest(t, 3)
 	stop, err := p.Scan(func(ble.Advert) {})
@@ -276,6 +302,20 @@ func TestConnectStaleRSSI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(a.connected()) != 1 {
+		t.Errorf("A %v, B %v", a.connected(), b.connected())
+	}
+}
+
+// A member that heard the device without an RSSI goes after one with a reading.
+func TestConnectUnknownRSSI(t *testing.T) {
+	p, a, b, _ := newTest(t, 3)
+	scanning(t, p)
+	b.advert(dev, -80)
+	a.advert(dev, 0)
+	if _, err := p.Connect(dev, 0, ble.Events{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.connected()) != 0 || len(b.connected()) != 1 {
 		t.Errorf("A %v, B %v", a.connected(), b.connected())
 	}
 }

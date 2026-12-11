@@ -2,6 +2,7 @@ package pool
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 
@@ -33,7 +34,9 @@ type sighting struct {
 
 // route records an advertisement member i heard and tells whether to pass it on: it comes from the device's
 // owner, or from a member that hears it louder by switchMargin, or the owner has been silent for ownerSilent.
-// The last two make member i the owner. Called with p.mu held.
+// The last two make member i the owner. RSSI 0 is no reading: such an advertisement cannot be louder and keeps
+// the member's last reading, and any reading takes over from an owner that has none, after which the margin
+// applies again. Called with p.mu held.
 func (p *Adapter) route(i int, a ble.Advert, now time.Time) bool {
 	if now.Sub(p.swept) >= forgetAfter {
 		p.sweep(now)
@@ -43,11 +46,15 @@ func (p *Adapter) route(i int, a ble.Advert, now time.Time) bool {
 		s = &sighting{owner: i, rssi: make([]int8, len(p.members)), at: make([]time.Time, len(p.members))}
 		p.seen[a.Addr] = s
 	}
-	pass := i == s.owner || int(a.RSSI) >= int(s.rssi[s.owner])+switchMargin || now.Sub(s.at[s.owner]) > ownerSilent
+	louder := a.RSSI != 0 && (s.rssi[s.owner] == 0 || int(a.RSSI) >= int(s.rssi[s.owner])+switchMargin)
+	pass := i == s.owner || louder || now.Sub(s.at[s.owner]) > ownerSilent
 	if pass {
 		s.owner = i
 	}
-	s.rssi[i], s.at[i], s.last = a.RSSI, now, now
+	if a.RSSI != 0 {
+		s.rssi[i] = a.RSSI
+	}
+	s.at[i], s.last = now, now
 	return pass
 }
 
@@ -63,9 +70,9 @@ func (p *Adapter) sweep(now time.Time) {
 
 // candidates are the members to connect to addr through, in the order to try them, and whether the device is
 // bonded, which pins it to the one member holding its keys. Otherwise they are the members with a free slot:
-// those that heard the device within heardWithin first, loudest first, then the rest in member order, and the
-// members whose connect failed in the last failedFor after all of those. bondedTo is the member that holds the
-// bond, or -1. Called with p.mu held.
+// those that heard the device within heardWithin first, loudest first and those without a reading last among
+// them, then the rest in member order, and the members whose connect failed in the last failedFor after all of
+// those. bondedTo is the member that holds the bond, or -1. Called with p.mu held.
 func (p *Adapter) candidates(addr uint64, bondedTo int, now time.Time) (order []int, bonded bool) {
 	if bondedTo >= 0 {
 		if p.active[bondedTo] >= p.slots {
@@ -77,6 +84,9 @@ func (p *Adapter) candidates(addr uint64, bondedTo int, now time.Time) (order []
 	heard := func(i int) (int8, bool) {
 		if s == nil || s.at[i].IsZero() || now.Sub(s.at[i]) > heardWithin {
 			return 0, false
+		}
+		if s.rssi[i] == 0 {
+			return math.MinInt8, true // no reading: below any real one
 		}
 		return s.rssi[i], true
 	}
