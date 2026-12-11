@@ -19,8 +19,10 @@ const (
 	defaultMaxStall = 30 * time.Minute
 	// defaultPauseWait is how long a connect waits for scanning to stop before it goes ahead anyway.
 	defaultPauseWait = 2 * time.Second
-	// defaultPauseLimit bounds a pause, should a connect hang beyond its own timeouts.
-	defaultPauseLimit = connectTimeout + mtuTimeout
+	// defaultPauseLimit bounds a pause, should a connect hang beyond its own timeouts. A connect's last retry
+	// may start up to ble.ConnectBudget after its first attempt, and an attempt takes up to connectTimeout and
+	// mtuTimeout, after Begin waited up to defaultPauseWait for scanning to stop.
+	defaultPauseLimit = defaultPauseWait + ble.ConnectBudget + connectTimeout + mtuTimeout
 	// defaultStackCheck is how often the supervisor looks for a bluetoothd that started after the proxy.
 	defaultStackCheck = time.Minute
 
@@ -689,12 +691,14 @@ func (a *Adapter) Unpair(addr uint64) error {
 // Connect implements ble.Adapter. Nothing is discovered here: Home Assistant usually has its own copy of the
 // services, and every round trip on a new link is a chance to lose it.
 func (a *Adapter) Connect(addr uint64, addrType uint32, ev ble.Events) (ble.Conn, error) {
-	defer a.pause.Begin()()
 	a.dialMu.Lock()
 	defer a.dialMu.Unlock()
 	if ev.Withdrawn != nil && ev.Withdrawn() {
 		return nil, errors.New("connect withdrawn")
 	}
+	// The pause begins only with this connect's turn, so that its limit does not run out while another
+	// connect holds dialMu.
+	defer a.pause.Begin()()
 	var c *conn
 	err := a.retry.Run(a.log.With("addr", ble.FormatMAC(addr)), func() error {
 		var err error
