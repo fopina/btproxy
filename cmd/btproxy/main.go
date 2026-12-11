@@ -125,6 +125,11 @@ func (a *app) run() {
 	if !ok {
 		fatal(log, "unknown backend", "backend", backend)
 	}
+	if backend == "kernel" {
+		if err := checkBondDir(a.str("bond-dir")); err != nil {
+			fatal(log, "bond-dir", "err", err)
+		}
+	}
 	if advFilter != nil {
 		log.Info("advertisement filter", "filter", advFilter.String())
 	}
