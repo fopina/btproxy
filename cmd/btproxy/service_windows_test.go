@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestServiceArgs(t *testing.T) {
@@ -120,5 +122,83 @@ func TestServiceCommandUnknown(t *testing.T) {
 	}
 	if _, err := serviceCommand("upgrade", a); err == nil || !strings.Contains(err.Error(), "install, update or uninstall") {
 		t.Errorf("serviceCommand(upgrade) = %v, want the commands listed", err)
+	}
+}
+
+// The elevated btproxy may run as another user, an administrator who answered the prompt: the tray's settings
+// file and user go on its command line, whatever the tray was started with.
+func TestSwitchArgs(t *testing.T) {
+	const sid = "S-1-5-21-1-2-3-1001"
+	p := filepath.Join(t.TempDir(), "a.json")
+	for _, c := range []struct {
+		cmd  string
+		in   []string
+		want []string
+	}{
+		{"install", []string{"-config", p}, []string{"-service", "install", "-service-user", sid, "-config", p}},
+		{"uninstall", []string{"-config=" + p, "-name", "pc", "-service-user", "S-1-5-18"},
+			[]string{"-service", "uninstall", "-service-user", sid, "-config", p, "-name=pc"}},
+		{"uninstall", []string{"-config", ""}, []string{"-service", "uninstall", "-service-user", sid, "-config", ""}},
+	} {
+		a, err := newApp(flag.NewFlagSet("btproxy", flag.ContinueOnError), c.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := switchArgs(a, c.cmd, sid); !slices.Equal(got, c.want) {
+			t.Errorf("switchArgs(%s, %q) = %q, want %q", c.cmd, c.in, got, c.want)
+		}
+	}
+}
+
+// Install copies only a settings file: read as administrator, the path could lead to a file the user may not
+// read.
+func TestCopySettings(t *testing.T) {
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "from.json"), filepath.Join(dir, "to.json")
+	write := func(path, s string) {
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(to, `{"name": "old"}`)
+	write(from, "secret, not settings")
+	if err := copySettings(from, to); err == nil {
+		t.Error("copySettings of a file that is not settings: want an error")
+	}
+	if m, err := loadConfig(to); err != nil || m["name"] != "old" {
+		t.Errorf("after a refused copy: %v %v, want the old settings", m, err)
+	}
+	write(from, `{"name": "new"}`)
+	if err := copySettings(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := loadConfig(to); err != nil || m["name"] != "new" {
+		t.Errorf("after the copy: %v %v, want the new settings", m, err)
+	}
+	if err := copySettings(filepath.Join(dir, "missing.json"), to); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(to); !os.IsNotExist(err) {
+		t.Errorf("with no settings file the service's stays: %v", err)
+	}
+}
+
+// Uninstall gives the settings file it copies back to the -service-user, not to the elevated process's user.
+func TestSaveFileForUser(t *testing.T) {
+	const sid = "S-1-5-21-1-2-3-1001"
+	path := filepath.Join(t.TempDir(), "btproxy", "config.json")
+	user, err := windows.StringToSid(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveFile(path, []byte("{}\n"), user); err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sd.String(), "(A;;FA;;;"+sid+")(A;;FA;;;SY)"; !strings.HasPrefix(got, "D:P") || !strings.HasSuffix(got, want) {
+		t.Errorf("DACL %s, want it protected and ending in %s", got, want)
 	}
 }

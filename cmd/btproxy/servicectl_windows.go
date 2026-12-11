@@ -295,6 +295,13 @@ func runElevated(args []string) error {
 	return nil
 }
 
+// elevatedServiceArgs is the command line for an elevated btproxy -service cmd on behalf of this process's user,
+// sid, whose settings file is config. Both go explicitly: an administrator other than the user may answer the
+// prompt, and the elevated btproxy then has that administrator's profile, settings file and token.
+func elevatedServiceArgs(cmd, sid, config string) []string {
+	return []string{"-service", cmd, "-service-user", sid, "-config", config}
+}
+
 // joinArgs quotes args into a Windows command line.
 func joinArgs(args []string) string {
 	quoted := make([]string, len(args))
