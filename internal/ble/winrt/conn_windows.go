@@ -337,7 +337,7 @@ func (c *conn) discover(mode bluetooth.BluetoothCacheMode) error {
 	if err != nil {
 		return err
 	}
-	sortServices(c.services)
+	ble.SortServices(c.services)
 	return nil
 }
 

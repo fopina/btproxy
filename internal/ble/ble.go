@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -118,6 +119,17 @@ type Service struct {
 	UUID            UUID
 	Handle          uint16
 	Characteristics []Characteristic
+}
+
+// SortServices orders services, characteristics and descriptors by handle, as an ESP32 lists them.
+func SortServices(s []Service) {
+	slices.SortFunc(s, func(a, b Service) int { return int(a.Handle) - int(b.Handle) })
+	for _, svc := range s {
+		slices.SortFunc(svc.Characteristics, func(a, b Characteristic) int { return int(a.Handle) - int(b.Handle) })
+		for _, ch := range svc.Characteristics {
+			slices.SortFunc(ch.Descriptors, func(a, b Descriptor) int { return int(a.Handle) - int(b.Handle) })
+		}
+	}
 }
 
 // Conn is an active connection to a peripheral.

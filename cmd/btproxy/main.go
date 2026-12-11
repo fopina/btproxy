@@ -47,32 +47,22 @@ var backends = map[string]func(adapter string, log *logx.Logger) (ble.Adapter, e
 var autoBackend func(log *logx.Logger) string
 
 // Flag values the backend constructors read (bluez_linux.go, kernel_linux.go, winrt_windows.go); the settings
-// table says which backend each is for.
+// table says which backend each is for. Those only the Linux backends read are in options_linux.go.
 var (
-	bondDir           string
-	useAgent          bool
-	stallTimeout      time.Duration
 	usbReset          bool
-	bluetoothdRestart string
-	rawAdverts        string
 	scanPause         bool
 	connectRetries    int
 	connectRetryDelay time.Duration
-	avoidChannels     *ble.ChannelMap // from -avoid-wifi, parsed in main
 )
 
 // setBackendOptions copies the flags the backends read into the variables above, once the settings file is
 // applied.
 func setBackendOptions(a *app) {
-	bondDir = a.str("bond-dir")
-	useAgent = a.boolean("agent")
-	stallTimeout = a.duration("stall-timeout")
 	usbReset = a.boolean("usb-reset")
-	bluetoothdRestart = a.str("bluetoothd-restart")
-	rawAdverts = a.str("raw-adverts")
 	scanPause = a.boolean("scan-pause-on-connect")
 	connectRetries = a.integer("connect-retries")
 	connectRetryDelay = a.duration("connect-retry-delay")
+	setLinuxOptions(a)
 }
 
 func main() {
@@ -123,7 +113,7 @@ func (a *app) run() {
 	if err != nil {
 		fatal(log, "advertisement filter", "err", err)
 	}
-	if avoidChannels, err = ble.ParseAvoidWiFi(a.str("avoid-wifi")); err != nil {
+	if err := setAvoidChannels(a.str("avoid-wifi")); err != nil {
 		fatal(log, "avoid-wifi", "err", err)
 	}
 	backend := a.str("backend")

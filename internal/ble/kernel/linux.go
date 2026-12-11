@@ -85,7 +85,7 @@ func (linuxSystem) openMgmt(index uint16, onEvent func(uint16, []byte)) (mgmtCon
 	if err != nil {
 		return nil, explainNoBluetooth(err)
 	}
-	if err := unix.Bind(fd, &unix.SockaddrHCI{Dev: hciDevNone, Channel: unix.HCI_CHANNEL_CONTROL}); err != nil {
+	if err := unix.Bind(fd, &unix.SockaddrHCI{Dev: hci.DevNone, Channel: unix.HCI_CHANNEL_CONTROL}); err != nil {
 		unix.Close(fd)
 		if errors.Is(err, unix.EPERM) {
 			err = fmt.Errorf("%w (needs CAP_NET_ADMIN)", err)
@@ -212,7 +212,7 @@ func (m *mgmtSocket) read() {
 		op := binary.LittleEndian.Uint16(buf)
 		idx := binary.LittleEndian.Uint16(buf[2:])
 		size := int(binary.LittleEndian.Uint16(buf[4:]))
-		if 6+size > n || (idx != m.index && idx != hciDevNone) {
+		if 6+size > n || (idx != m.index && idx != hci.DevNone) {
 			continue
 		}
 		data := buf[6 : 6+size]

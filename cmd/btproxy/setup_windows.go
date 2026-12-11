@@ -585,12 +585,21 @@ func createShortcut(path, target, icon string) error {
 		return syscall.Errno(r)
 	}
 	defer link.release()
+	const setIconLocation = 17
 	for _, c := range []struct {
 		method int
 		text   string
-	}{{20, target}, {9, filepath.Dir(target)}, {17, icon}, {7, "Bluetooth proxy for Home Assistant"}} {
-		// IShellLinkW: SetPath, SetWorkingDirectory, SetIconLocation (with the icon's index), SetDescription.
-		if err := link.call(c.method, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(c.text))), 0); err != nil {
+	}{{20, target}, {9, filepath.Dir(target)}, {setIconLocation, icon}, {7, "Bluetooth proxy for Home Assistant"}} {
+		// IShellLinkW: SetPath, SetWorkingDirectory, SetIconLocation, SetDescription. Only SetIconLocation takes
+		// a second argument, the icon's index.
+		text := windows.StringToUTF16Ptr(c.text)
+		args := []uintptr{uintptr(unsafe.Pointer(text))}
+		if c.method == setIconLocation {
+			args = append(args, 0)
+		}
+		err := link.call(c.method, args...)
+		runtime.KeepAlive(text)
+		if err != nil {
 			return err
 		}
 	}

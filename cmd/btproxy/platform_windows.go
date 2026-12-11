@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -182,6 +183,24 @@ func waitExit(pid uint32, timeout time.Duration) {
 	}
 	defer windows.CloseHandle(h)
 	windows.WaitForSingleObject(h, uint32(timeout/time.Millisecond))
+}
+
+// settingsURL is the page's address to open in a browser, "" while it does not serve.
+func (a *app) settingsURL() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.uiAddr == "" {
+		return ""
+	}
+	host, port, _ := net.SplitHostPort(a.uiAddr)
+	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	u := "http://" + net.JoinHostPort(host, port) + "/"
+	if a.uiToken != "" {
+		u += "login?t=" + a.uiToken
+	}
+	return u
 }
 
 func startTray(a *app) {
