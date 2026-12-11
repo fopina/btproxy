@@ -316,3 +316,16 @@ func TestNoiseQueueOrder(t *testing.T) {
 		}
 	}
 }
+
+// With encryption, connections whose handshake fails have proved nothing either: they warn at most once a minute.
+func TestFailedHandshakesWarnOnce(t *testing.T) {
+	var logs logBuffer
+	l := newPipeListener()
+	s := NewServer(Config{Name: "test", EncryptionKey: testPSK}, testAdapter{}, logx.New(&logs, logx.LevelInfo, nil))
+	go s.Serve(l)
+	t.Cleanup(func() { l.Close() })
+	garbage(t, l, 10, AppendFrame(nil, msgHelloRequest, nil)) // a client without the key
+	if n := warnings(&logs); n != 1 {
+		t.Fatalf("10 failed handshakes: %d warnings, want 1; log:\n%s", n, logs.String())
+	}
+}
