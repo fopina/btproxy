@@ -259,7 +259,7 @@ func setupMain(a *app) {
 		}
 		setupDone("btproxy "+version+" is installed in "+s.dir+".", err)
 	case "uninstall":
-		uninstall(s)
+		uninstall(s, a.configPath)
 	default:
 		setupDone("", fmt.Errorf("unknown command %q: install or uninstall", cmd))
 	}
@@ -379,8 +379,9 @@ func installFromTray(a *app) {
 // flags, which the installed copy would not have.
 func canInstall() bool { return len(os.Args) == 1 && userSetup().version() == "" }
 
-// uninstall is what Installed apps runs, from the installed copy. It does not return.
-func uninstall(s setup) {
+// uninstall is what Installed apps runs, from the installed copy. It does not return. The service's settings go
+// to config, this user's settings file.
+func uninstall(s setup, config string) {
 	if !s.registered() {
 		setupDone("", errors.New("btproxy is not installed"))
 	}
@@ -394,7 +395,11 @@ func uninstall(s setup) {
 		os.Exit(0)
 	}
 	if service {
-		if err := runElevated([]string{"-service", "uninstall"}); errors.Is(err, errCancelled) {
+		sid, err := currentUserSID()
+		if err != nil {
+			setupDone("", fmt.Errorf("could not remove the Windows service: %w", err))
+		}
+		if err := runElevated(elevatedServiceArgs("uninstall", sid, config)); errors.Is(err, errCancelled) {
 			os.Exit(0)
 		} else if err != nil {
 			setupDone("", fmt.Errorf("could not remove the Windows service: %w", err))

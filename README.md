@@ -624,7 +624,9 @@ Keep Start with Windows on for the tray to come back at logon; Quit closes the t
 
 From an elevated prompt, `btproxy.exe -service install` and `-service uninstall` do the same without the tray
 (the release build shows the result in a message box). Install copies the settings file (`-config`, or yours)
-to the service, and uninstall copies the service's back there. Other flags given with install go on the service's
+to the service, refusing a file that does not read as settings, and uninstall copies the service's back there,
+for the `-service-user` (or you) and SYSTEM only. The tray passes its own settings file and user, as the
+administrator who answers the prompt may be someone else. Other flags given with install go on the service's
 command line, except `-tray` and `-log-file`. Any user can read that command line (`sc qc btproxy`), so install
 refuses `-encryption-key` and `-ui-password`: keep keys in the settings file. It also refuses
 `-encryption-key-file`, `-ui-password-file` and `-status-file` outside `%ProgramData%\btproxy`, as the service runs
