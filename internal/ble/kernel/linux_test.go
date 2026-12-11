@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/yuzi-co/btproxy/internal/ble"
 )
 
 // A link that drops in its first seconds reports ENOTCONN after as long as it was up, and is worth retrying however
@@ -206,5 +208,44 @@ func TestBdaddr(t *testing.T) {
 func TestClassifyRadioFailure(t *testing.T) {
 	if err := classifyConnect(unix.ENOSYS); !errors.Is(err, errRadio) {
 		t.Errorf("ENOSYS: %v", err)
+	}
+}
+
+// Close must not wait for pairing to end. An ATT request that times out closes the socket while Secure may be
+// waiting on a peer that went silent in SMP, and Close on a socket in the runtime's poller waits for every
+// reference to the file to be dropped.
+func TestCloseEndsSecureWait(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unix.Close(fds[1]) })
+	// A full send buffer is not writable, as a socket that waits for encryption is not.
+	unix.SetsockoptInt(fds[0], unix.SOL_SOCKET, unix.SO_SNDBUF, 4096)
+	for buf := make([]byte, 4096); ; {
+		if _, err := unix.Write(fds[0], buf); err != nil {
+			break
+		}
+	}
+	f := os.NewFile(uintptr(fds[0]), "att")
+	raw, err := f.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan error, 1)
+	go func() { ch <- awaitWritable(raw, 10*time.Second) }()
+	time.Sleep(3 * pollStep * time.Millisecond) // well into the wait
+	start := time.Now()
+	f.Close()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("Close took %v", d)
+	}
+	select {
+	case err := <-ch:
+		if !errors.Is(err, ble.ErrNotConnected) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the wait did not end with Close")
 	}
 }
