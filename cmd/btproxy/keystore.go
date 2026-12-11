@@ -81,8 +81,7 @@ func (a *app) saveKey(key []byte) error {
 	return nil
 }
 
-// writeKeyFile writes the key in base64 through a temporary file readable by its owner only, or removes the file
-// for nil.
+// writeKeyFile writes the key in base64 to a file readable by its owner only, or removes the file for nil.
 func writeKeyFile(path string, key []byte) error {
 	if key == nil {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -90,26 +89,7 @@ func writeKeyFile(path string, key []byte) error {
 		}
 		return nil
 	}
-	tmp := path + ".tmp"
-	os.Remove(tmp) // left by a crash, possibly with other permissions
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	err = protectFile(tmp)
-	if err == nil {
-		_, err = f.WriteString(base64.StdEncoding.EncodeToString(key) + "\n")
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return writePrivate(path, []byte(base64.StdEncoding.EncodeToString(key)+"\n"))
 }
 
 // setKey is api.Config.SetKey: it saves the key and restarts the proxy, which then reads it.

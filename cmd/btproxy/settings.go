@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/yuzi-co/btproxy/internal/api"
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/fsx"
 	"github.com/yuzi-co/btproxy/internal/logx"
 	"github.com/yuzi-co/btproxy/internal/mdns"
 	"github.com/yuzi-co/btproxy/internal/ui"
@@ -509,12 +511,18 @@ func loadConfig(path string) (map[string]string, error) {
 	return m, nil
 }
 
-// saveConfig writes a settings file through a temporary file, so a crash leaves the old one. It is
-// readable by its owner only, set before anything is written: it may hold the encryption key.
+// saveConfig writes a settings file, which may hold the encryption key.
 func saveConfig(path string, m map[string]string) error {
 	if err := makeConfigDir(path); err != nil {
 		return err
 	}
+	return writePrivate(path, formatConfig(m))
+}
+
+// writePrivate replaces a file through a temporary one, so a crash leaves the old one. It is readable by its
+// owner only, set before anything is written. Both are synced, as a power cut on router flash can otherwise
+// lose the new file and bring the proxy back with old settings or without its key.
+func writePrivate(path string, b []byte) error {
 	tmp := path + ".tmp"
 	os.Remove(tmp) // left by a crash, possibly with other permissions
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -523,7 +531,10 @@ func saveConfig(path string, m map[string]string) error {
 	}
 	err = protectFile(tmp)
 	if err == nil {
-		_, err = f.Write(formatConfig(m))
+		_, err = f.Write(b)
+	}
+	if err == nil {
+		err = f.Sync()
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -533,8 +544,9 @@ func saveConfig(path string, m map[string]string) error {
 	}
 	if err != nil {
 		os.Remove(tmp)
+		return err
 	}
-	return err
+	return fsx.SyncDir(filepath.Dir(path))
 }
 
 // applyConfig sets the flags named in cfg, except those given on the command line. Names that are not settings
