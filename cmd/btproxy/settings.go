@@ -66,6 +66,11 @@ func settingsTable() []setting {
 			section: "Device", label: "MAC (unique id)", help: "Home Assistant keys the device on it. Empty: detected.",
 			check: checkMAC, doc: "unique id Home Assistant keys the device on",
 			docDefault: "first interface MAC that is neither locally administered nor a hypervisor's"},
+		{name: "bt-mac", def: "",
+			usage:   "Bluetooth address reported to Home Assistant, which tells proxies apart by it, for an adapter that reads 00:00:00:00:00:00 (default: the adapter's; further adapters: their own)",
+			section: "Device", label: "Bluetooth address", help: "Home Assistant tells proxies apart by it. Empty: the adapter's.",
+			check: checkBTMAC, doc: "Bluetooth address reported to Home Assistant, for an adapter without one",
+			docDefault: "the adapter's"},
 		{name: "update-check", def: true,
 			usage:   "show the latest btproxy version in Home Assistant: from GitHub on Windows, from the apt or opkg package lists on Linux",
 			section: "Device", label: "Check for updates",
@@ -279,6 +284,27 @@ func checkMAC(v string) error {
 		return errors.New("not a MAC such as AA:BB:CC:DD:EE:FF")
 	}
 	return nil
+}
+
+// parseBTMAC reads -bt-mac; "" is 0, for the adapter's own address. All zeros, the address -bt-mac is there to
+// replace, is refused rather than taken as unset.
+func parseBTMAC(v string) (uint64, error) {
+	if v == "" {
+		return 0, nil
+	}
+	m, err := ble.ParseMAC(v)
+	if err != nil {
+		return 0, errors.New("not a MAC such as AA:BB:CC:DD:EE:FF")
+	}
+	if m == 0 {
+		return 0, errors.New("00:00:00:00:00:00 is no address; give the one to report")
+	}
+	return m, nil
+}
+
+func checkBTMAC(v string) error {
+	_, err := parseBTMAC(v)
+	return err
 }
 
 func checkListen(v string) error {
@@ -793,6 +819,13 @@ func (a *app) field(s setting) ui.Field {
 		a.mu.Lock()
 		if len(a.nodes) > 0 {
 			f.Placeholder = "detected: " + hostMAC(a.nodes[0].adapter)
+		}
+		a.mu.Unlock()
+	}
+	if s.name == "bt-mac" {
+		a.mu.Lock()
+		if len(a.nodes) > 0 {
+			f.Placeholder = "adapter: " + ble.FormatMAC(a.nodes[0].adapter.MAC())
 		}
 		a.mu.Unlock()
 	}
