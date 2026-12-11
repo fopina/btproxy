@@ -197,26 +197,78 @@ func TestNoiseWrongKey(t *testing.T) {
 	}
 }
 
-// TestNoiseSetupTimeouts: the short pre-Hello timeout covers the handshake only. A client that has proved
-// the key gets setupTimeout for its Hello, and one that stalls in the handshake is dropped sooner.
+// TestNoiseSetupTimeouts: the short pre-Hello timeout covers the handshake and the first message after it. A
+// client that has proved the key with that message gets setupTimeout for its Hello, and one that stalls before
+// is dropped sooner.
 func TestNoiseSetupTimeouts(t *testing.T) {
 	timeouts := func(s *Server) { s.helloTimeout, s.setupTimeout = 100*time.Millisecond, 600*time.Millisecond }
 	c := startNoiseServer(t, testPSK, withSetup(timeouts))
 	nc, _, _ := noiseHandshakeAsClient(t, c, testPSK)
+	nc.write(msgPingRequest, nil)
+	if typ, _ := nc.read(); typ != msgPingResponse {
+		t.Fatalf("got message %d, want PingResponse", typ)
+	}
 	time.Sleep(250 * time.Millisecond) // past helloTimeout, within setupTimeout
 	nc.write(msgHelloRequest, nil)
 	if typ, _ := nc.read(); typ != msgHelloResponse {
 		t.Fatalf("got message %d, want HelloResponse", typ)
 	}
 
-	c = startNoiseServer(t, testPSK, withSetup(timeouts))
-	c.Write([]byte{0x01, 0x00, 0x00}) // the client hello, then nothing
-	start := time.Now()
-	if _, err := io.ReadAll(c); err != nil {
-		t.Fatal(err)
+	for _, stall := range []struct {
+		name  string
+		start func(net.Conn)
+	}{
+		{"in the handshake", func(c net.Conn) { c.Write([]byte{0x01, 0x00, 0x00}) }}, // the client hello, then nothing
+		{"after the handshake", func(c net.Conn) { noiseHandshakeAsClient(t, c, testPSK) }},
+	} {
+		c = startNoiseServer(t, testPSK, withSetup(timeouts))
+		start := time.Now()
+		stall.start(c)
+		if _, err := io.ReadAll(c); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d >= 300*time.Millisecond {
+			t.Fatalf("client stalled %s dropped after %v, want about 100ms", stall.name, d)
+		}
 	}
-	if d := time.Since(start); d >= 300*time.Millisecond {
-		t.Fatalf("stalled handshake dropped after %v, want about 100ms", d)
+}
+
+// TestNoiseReplayEvictable: the client's handshake message holds nothing from the server, so anyone who recorded
+// one can replay it and complete the handshake without the key. Connections that do so and send nothing more
+// must not keep a client with the key out of a full server.
+func TestNoiseReplayEvictable(t *testing.T) {
+	cfg := Config{Name: "test", MAC: "AA:BB:CC:00:11:22", EncryptionKey: testPSK}
+	s, addr := newTestServer(t, testAdapter{}, withConfig(cfg),
+		withSetup(func(s *Server) { s.perHostMax = maxClients + 1 })) // the clients all come from one host
+	dial := func() net.Conn {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		c.SetDeadline(time.Now().Add(10 * time.Second))
+		return c
+	}
+	var replays []net.Conn
+	for range maxClients {
+		// The initiator's ephemeral key is fixed, so every handshake sends the same bytes, as a replay does.
+		c := dial()
+		if nc, _, _ := noiseHandshakeAsClient(t, c, testPSK); nc.send == nil {
+			t.Fatal("handshake not completed")
+		}
+		replays = append(replays, c)
+	}
+	waitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
+
+	c := dial()
+	if !closed(replays[0]) {
+		t.Fatal("slots full of replayed handshakes: want the oldest dropped for the new client")
+	}
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	nc, _, _ := noiseHandshakeAsClient(t, c, testPSK)
+	nc.write(msgHelloRequest, nil)
+	if typ, _ := nc.read(); typ != msgHelloResponse {
+		t.Fatalf("got message %d, want HelloResponse", typ)
 	}
 }
 

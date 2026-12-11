@@ -39,8 +39,9 @@ type Config struct {
 
 // A client that opens a connection and stalls is dropped, and quickly while it has proved nothing, so that
 // any host on the network cannot hold the client slots: helloTimeout bounds the time from accepting a client
-// to its HelloRequest, or with encryption to the end of the handshake, which proves the key. A client that has
-// proved it gets setupTimeout for its Hello. After Hello there is no read deadline.
+// to its HelloRequest, or with encryption to its first message after the handshake, which proves the key (the
+// handshake alone can be replayed). A client that has proved it gets setupTimeout for its Hello. After Hello
+// there is no read deadline.
 const (
 	helloTimeout = 5 * time.Second
 	setupTimeout = 30 * time.Second

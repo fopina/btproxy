@@ -236,14 +236,15 @@ func (c *client) run() {
 	r := bufio.NewReader(c.c)
 	read := ReadFrame
 	c.c.SetReadDeadline(time.Now().Add(c.s.helloTimeout)) // HelloRequest clears it
+	// With the key set, the client has not proved it until its first transport frame.
+	unproved := false
 	if c.s.cfg.EncryptionKey != nil {
 		if err := c.noiseHandshake(r, c.s.cfg.EncryptionKey); err != nil {
 			c.log.Warn("handshake failed", "err", err)
 			return
 		}
 		c.log.Debug("encrypted session established")
-		c.prove()
-		c.c.SetReadDeadline(time.Now().Add(c.s.setupTimeout)) // the key is proved: the usual time for Hello
+		unproved = true
 		read = c.readNoise
 	} else if b, err := r.Peek(1); err == nil && b[0] == 0x01 && c.s.provisionable() {
 		// A client that brings the all-zeros key, to send the first key. The key is public, so this proves
@@ -270,6 +271,14 @@ func (c *client) run() {
 				c.writeRaw([]byte("\x00Bad indicator byte"))
 			}
 			return
+		}
+		if unproved {
+			// The handshake message does not prove the key: it holds nothing from the server, so a recorded
+			// one can be replayed. A transport frame needs keys derived from the server's fresh ephemeral key
+			// and the client's private one, which a replayer does not have.
+			unproved = false
+			c.prove()
+			c.c.SetReadDeadline(time.Now().Add(c.s.setupTimeout)) // the usual time for Hello, which clears it
 		}
 		if !c.handle(f) {
 			return
