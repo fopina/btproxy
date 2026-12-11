@@ -77,10 +77,12 @@ type service struct{ a *app }
 
 // Execute reports the service running and turns Stop and Shutdown into a.stop. a.stop ends with serviceExit,
 // which sends here whether to restart: the service then stops with exit code 1, which the recovery actions
-// that install sets take as a failure, so the service control manager starts it again.
+// that install sets take as a failure, so the service control manager starts it again. A Stop or Shutdown
+// while a restart is under way finds a.stop done already, and turns the restart into a plain stop.
 func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	const accepts = svc.AcceptStop | svc.AcceptShutdown | svc.AcceptPowerEvent
 	status <- svc.Status{State: svc.Running, Accepts: accepts}
+	stopped := false
 	for {
 		select {
 		case c := <-req:
@@ -88,6 +90,7 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 			case svc.Interrogate:
 				status <- c.CurrentStatus
 			case svc.Stop, svc.Shutdown:
+				stopped = true
 				status <- svc.Status{State: svc.StopPending, WaitHint: 10000}
 				reason := "service stop"
 				if c.Cmd == svc.Shutdown {
@@ -103,7 +106,7 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				}
 			}
 		case restart := <-serviceStop:
-			if restart {
+			if restart && !stopped {
 				return true, 1
 			}
 			return false, 0

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
 )
 
 func TestServiceArgs(t *testing.T) {
@@ -200,5 +201,39 @@ func TestSaveFileForUser(t *testing.T) {
 	}
 	if got, want := sd.String(), "(A;;FA;;;"+sid+")(A;;FA;;;SY)"; !strings.HasPrefix(got, "D:P") || !strings.HasSuffix(got, want) {
 		t.Errorf("DACL %s, want it protected and ending in %s", got, want)
+	}
+}
+
+// A Stop while a restart is under way must leave the service stopped: exit code 1 would have the recovery
+// actions start it again.
+func TestServiceStopDuringRestart(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		a, err := newApp(flag.NewFlagSet("btproxy", flag.ContinueOnError), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.exit = func(string, bool) {}
+		a.stop("settings changed", true) // the restart, which serviceExit has not handed over yet
+		req, status := make(chan svc.ChangeRequest), make(chan svc.Status, 4)
+		type result struct {
+			specific bool
+			code     uint32
+		}
+		done := make(chan result)
+		go func() {
+			specific, code := (&service{a: a}).Execute(nil, req, status)
+			done <- result{specific, code}
+		}()
+		if stop {
+			req <- svc.ChangeRequest{Cmd: svc.Stop}
+		}
+		serviceStop <- true
+		want := result{true, 1}
+		if stop {
+			want = result{false, 0}
+		}
+		if got := <-done; got != want {
+			t.Errorf("restart, stop requested %v: Execute = %v, want %v", stop, got, want)
+		}
 	}
 }
