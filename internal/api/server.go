@@ -78,6 +78,9 @@ type Server struct {
 
 	keyChanged atomic.Bool // a key from a client was saved, and the restart that applies it is pending
 
+	fullWarn     warnLimit // connections refused, see Serve
+	unprovedWarn warnLimit // clients that failed before proving anything, see client.fail
+
 	mu       sync.Mutex
 	clients  map[*client]bool
 	conns    map[uint64]*btConn
@@ -150,7 +153,6 @@ func (s *Server) Serve(l net.Listener) error {
 	go s.scanStatusLoop()
 	go s.statsLoop()
 	var delay time.Duration
-	var lastFull time.Time
 	for {
 		c, err := l.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -191,16 +193,32 @@ func (s *Server) Serve(l net.Listener) error {
 			evict.c.Close()
 		}
 		if refused != "" {
-			if time.Since(lastFull) > time.Minute { // a flood of connections must not flood the log too
+			if s.fullWarn.allow() {
 				s.log.Warn(refused+", refusing connections", "max", maxClients, "per_host", s.perHostMax,
 					"from", c.RemoteAddr().String())
-				lastFull = time.Now()
 			}
 			c.Close()
 			continue
 		}
 		go cl.run()
 	}
+}
+
+// warnLimit lets a warning through at most once a minute: a flood of connections must not flood the log, the
+// Last problem sensor and the log subscribers too.
+type warnLimit struct {
+	mu   sync.Mutex
+	last time.Time // when it last let one through
+}
+
+func (w *warnLimit) allow() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if time.Since(w.last) <= time.Minute {
+		return false
+	}
+	w.last = time.Now()
+	return true
 }
 
 // admit decides on a new client from host, under s.mu: refused says why it is not taken, and evict is a client

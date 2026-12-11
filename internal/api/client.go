@@ -245,7 +245,7 @@ func (c *client) run() {
 	unproved := false
 	if c.s.cfg.EncryptionKey != nil {
 		if err := c.noiseHandshake(r, c.s.cfg.EncryptionKey); err != nil {
-			c.log.Warn("handshake failed", "err", err)
+			c.fail("handshake failed", "err", err)
 			return
 		}
 		c.log.Debug("encrypted session established")
@@ -256,7 +256,7 @@ func (c *client) run() {
 		// nothing: the client is treated as a plaintext one, set up at Hello.
 		c.out.requireCipher()
 		if err := c.noiseHandshake(r, zeroKey[:]); err != nil {
-			c.log.Warn("provisioning handshake failed", "err", err)
+			c.fail("provisioning handshake failed", "err", err)
 			return
 		}
 		c.log.Debug("session with the all-zeros key established, for setting a key")
@@ -268,7 +268,7 @@ func (c *client) run() {
 			if errors.Is(err, io.EOF) {
 				c.log.Info("client disconnected")
 			} else {
-				c.log.Warn("client dropped", "err", err)
+				c.fail("client dropped", "err", err)
 			}
 			if errors.Is(err, ErrEncrypted) {
 				// As ESPHome answers: a Noise client recognises the plaintext indicator and reports that the
@@ -340,7 +340,7 @@ var beforeHello = map[uint32]bool{
 // handle processes one message; false closes the connection.
 func (c *client) handle(f Frame) bool {
 	if !c.hello && !beforeHello[f.Type] {
-		c.log.Warn("message before Hello, closing", "type", f.Type)
+		c.fail("message before Hello, closing", "type", f.Type)
 		return false
 	}
 	h, ok := handlers[f.Type]
@@ -354,8 +354,20 @@ func (c *client) handle(f Frame) bool {
 // bad logs a message that could not be decoded. It returns false: the client is closed, as ESPHome closes a
 // client whose message does not parse.
 func (c *client) bad(typ uint32, err error) bool {
-	c.log.Warn("bad message", "type", typ, "err", err)
+	c.fail("bad message", "type", typ, "err", err)
 	return false
+}
+
+// fail logs why the connection is closing. A client that has proved itself, such as Home Assistant, warns every
+// time. One that has not may be any host on the network sending garbage, so only one such warning a minute is
+// let through and the rest go to debug; the first still shows a client with the wrong key. Called by run only,
+// which alone sets proved.
+func (c *client) fail(msg string, kv ...any) {
+	if c.proved || c.s.unprovedWarn.allow() {
+		c.log.Warn(msg, kv...)
+	} else {
+		c.log.Debug(msg, kv...)
+	}
 }
 
 func (c *client) ignore(Frame) bool { return true }
