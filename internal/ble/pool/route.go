@@ -22,14 +22,22 @@ const (
 	// failedFor is how long a member whose connect failed goes last for every connect: a hung controller
 	// often still scans, and its connects time out after the client gave up, before any failover.
 	failedFor = time.Minute
+	// maxSeen caps the devices in the table, as the BlueZ backend caps its device cache: spoofed random
+	// addresses can report any number of devices within forgetAfter, on a router with 128 MB.
+	maxSeen = 4096
 )
 
 // sighting is what the members last heard of one device.
 type sighting struct {
-	owner int // the member whose advertisements are passed on
-	rssi  []int8
-	at    []time.Time // zero for a member that has not heard it
-	last  time.Time   // the latest of at
+	owner int       // the member whose advertisements are passed on
+	by    []hearing // per member, in one allocation
+	last  time.Time // the latest at
+}
+
+// hearing is what one member last heard of a device.
+type hearing struct {
+	rssi int8
+	at   time.Time // zero for a member that has not heard it
 }
 
 // route records an advertisement member i heard and tells whether to pass it on: it comes from the device's
@@ -43,19 +51,33 @@ func (p *Adapter) route(i int, a ble.Advert, now time.Time) bool {
 	}
 	s := p.seen[a.Addr]
 	if s == nil {
-		s = &sighting{owner: i, rssi: make([]int8, len(p.members)), at: make([]time.Time, len(p.members))}
+		if len(p.seen) >= maxSeen {
+			p.evict()
+		}
+		s = &sighting{owner: i, by: make([]hearing, len(p.members))}
 		p.seen[a.Addr] = s
 	}
-	louder := a.RSSI != 0 && (s.rssi[s.owner] == 0 || int(a.RSSI) >= int(s.rssi[s.owner])+switchMargin)
-	pass := i == s.owner || louder || now.Sub(s.at[s.owner]) > ownerSilent
+	owner := &s.by[s.owner]
+	louder := a.RSSI != 0 && (owner.rssi == 0 || int(a.RSSI) >= int(owner.rssi)+switchMargin)
+	pass := i == s.owner || louder || now.Sub(owner.at) > ownerSilent
 	if pass {
 		s.owner = i
 	}
 	if a.RSSI != 0 {
-		s.rssi[i] = a.RSSI
+		s.by[i].rssi = a.RSSI
 	}
-	s.at[i], s.last = now, now
+	s.by[i].at, s.last = now, now
 	return pass
+}
+
+// evict forgets one device; which one is left to chance, as in the BlueZ backend, so a flood of new addresses
+// cannot keep a real device out for long and finding the victim does not scan the table. A device it forgets
+// is routed afresh the next time it is heard. Called with p.mu held.
+func (p *Adapter) evict() {
+	for addr := range p.seen {
+		delete(p.seen, addr)
+		return
+	}
 }
 
 // sweep forgets the devices no member has heard for forgetAfter, so random addresses do not pile up.
@@ -82,13 +104,13 @@ func (p *Adapter) candidates(addr uint64, bondedTo int, now time.Time) (order []
 	}
 	s := p.seen[addr]
 	heard := func(i int) (int8, bool) {
-		if s == nil || s.at[i].IsZero() || now.Sub(s.at[i]) > heardWithin {
+		if s == nil || s.by[i].at.IsZero() || now.Sub(s.by[i].at) > heardWithin {
 			return 0, false
 		}
-		if s.rssi[i] == 0 {
+		if s.by[i].rssi == 0 {
 			return math.MinInt8, true // no reading: below any real one
 		}
-		return s.rssi[i], true
+		return s.by[i].rssi, true
 	}
 	for i := range p.members {
 		if p.active[i] < p.slots {
