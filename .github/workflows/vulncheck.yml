@@ -1,7 +1,7 @@
 name: Vulnerability check
 
 # govulncheck reports known vulnerabilities in the code btproxy calls, in Go's standard library and in the modules
-# it uses. It runs daily, so that a vulnerability published today flags master without failing unrelated pull
+# it uses. It runs daily, so that a vulnerability published today flags main without failing unrelated pull
 # requests, and on pull requests that change the modules, so that a vulnerable dependency is caught before it lands.
 # The release workflow runs it too.
 
