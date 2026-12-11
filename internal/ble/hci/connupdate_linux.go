@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -107,9 +108,18 @@ func openRaw(index uint16) (int, error) {
 	return fd, nil
 }
 
+// cmdMu serializes the raw commands from send until their answer. The answer is matched by opcode only, and every
+// raw socket sees it, so two LE Connection Updates at once could each take the other's status. One lock for all
+// controllers is enough: these commands are rare and answered at once. The completion of LE Connection Update is
+// matched by handle, so its wait needs no lock. The kernel may also send LE Connection Update, for a peripheral's
+// L2CAP parameter request; the lock cannot cover that, and its status may be taken for ours.
+var cmdMu sync.Mutex
+
 // command sets filter on the raw HCI socket fd, sends the command packet cmd, called name in errors, and reads
 // events until answer finds the controller's, whose status it returns.
 func command(fd int, filter, cmd []byte, name string, answer func([]byte) (byte, bool)) (byte, error) {
+	cmdMu.Lock()
+	defer cmdMu.Unlock()
 	if err := unix.SetsockoptString(fd, unix.SOL_HCI, hciFilterOpt, string(filter)); err != nil {
 		return 0, fmt.Errorf("HCI filter: %w", err)
 	}
