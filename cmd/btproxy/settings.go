@@ -869,6 +869,9 @@ func (p settingsPage) Save(values map[string]string) (map[string]string, bool, e
 		if !ok || s.readOnly {
 			continue
 		}
+		if k == "encryption-key" && v == a.flagValue(k) {
+			continue // the form's key is the one the proxy runs with; Home Assistant may have set another since
+		}
 		if v == a.fs.Lookup(k).DefValue {
 			delete(cfg, k)
 		} else {

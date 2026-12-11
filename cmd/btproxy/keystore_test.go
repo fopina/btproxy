@@ -63,7 +63,7 @@ func TestKeySetup(t *testing.T) {
 				t.Errorf("store %+v, want none", store)
 			case c.store == "file" && (store == nil || store.file != keyFile):
 				t.Errorf("store %+v, want the key file", store)
-			case c.store == "config" && (store == nil || store.config != config || store.file != ""):
+			case c.store == "config" && (store == nil || store.settings != a || store.file != ""):
 				t.Errorf("store %+v, want the settings file", store)
 			}
 		})
@@ -100,7 +100,7 @@ func TestKeyStoreConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := bytes.Repeat([]byte{6}, 32)
-	s := &keyStore{config: path}
+	s := &keyStore{settings: keyApp(t, "-config", path)}
 	if err := s.save(raw); err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +120,31 @@ func TestKeyStoreConfig(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	if strings.Contains(string(b), base64.StdEncoding.EncodeToString(raw)) {
 		t.Fatal("key still in the file")
+	}
+}
+
+// A settings page save in the second before the restart that applies a key from Home Assistant keeps the key:
+// the page sends back the key the proxy runs with, and builds on the file as the key left it.
+func TestKeyStoreConfigThenPageSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := saveConfig(path, map[string]string{"name": "btproxy-x"}); err != nil {
+		t.Fatal(err)
+	}
+	a := keyApp(t, "-config", path)
+	raw := bytes.Repeat([]byte{7}, 32)
+	if err := (&keyStore{settings: a}).save(raw); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{"name": "btproxy-y", "encryption-key": a.flagValue("encryption-key")}
+	if errs, _, err := (settingsPage{a}).Save(values); err != nil || len(errs) > 0 {
+		t.Fatalf("save: %v %v", errs, err)
+	}
+	m, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m["name"] != "btproxy-y" || m["encryption-key"] != base64.StdEncoding.EncodeToString(raw) {
+		t.Fatalf("settings %v", m)
 	}
 }
 
