@@ -3,7 +3,6 @@ package kernel
 import (
 	"errors"
 	"fmt"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -829,5 +828,3 @@ func (c *conn) Disconnect() error {
 	}
 	return err
 }
-
-func isWindows() bool { return runtime.GOOS == "windows" }

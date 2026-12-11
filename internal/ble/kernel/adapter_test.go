@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/pprof"
 	"slices"
 	"strings"
@@ -43,12 +44,13 @@ type fakeKernel struct {
 	dials    atomic.Int32
 	dialSecs []bool
 
-	emit func(ble.Advert)
-	mon  *fakeMonitor
+	mon *fakeMonitor
 
 	chanMaps []ble.ChannelMap // channel classifications sent
 	chanErr  error
 }
+
+func isWindows() bool { return runtime.GOOS == "windows" }
 
 func newFakeKernel() *fakeKernel {
 	return &fakeKernel{params: map[uint16][][]byte{}, fail: map[uint16]byte{}, hang: map[uint16]bool{}}
