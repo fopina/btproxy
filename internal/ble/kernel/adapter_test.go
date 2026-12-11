@@ -573,6 +573,46 @@ func TestConnectGoesAheadIfPauseIsLate(t *testing.T) {
 	connectSeeing(t, k, a)
 }
 
+// A connect queued behind another must hold scanning off for its own dial, however long it waited for its turn.
+func TestPauseLimitCountsFromDial(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	k := newFakeKernel()
+	a := openTest(t, k, func(o *Options) { o.PauseOnConnect = true; o.pauseLimit = limit })
+	first, second := &fakeSocket{peripheral: heartRate()}, &fakeSocket{peripheral: heartRate()}
+	t.Cleanup(func() { first.Close(); second.Close() })
+	entered, release := make(chan struct{}), make(chan struct{})
+	var pausedInSecond atomic.Bool
+	k.dial = func(bool) (socket, error) {
+		if k.dials.Load() == 1 {
+			close(entered)
+			<-release
+			return first, nil
+		}
+		pausedInSecond.Store(a.pause.Paused())
+		return second, nil
+	}
+	done := make(chan error, 2)
+	go func() {
+		_, err := a.Connect(testPeer, ble.AddrPublic, ble.Events{})
+		done <- err
+	}()
+	<-entered
+	go func() {
+		_, err := a.Connect(testPeer+1, ble.AddrPublic, ble.Events{})
+		done <- err
+	}()
+	time.Sleep(limit + limit/2) // the second connect waits its turn past the limit
+	close(release)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !pausedInSecond.Load() {
+		t.Error("scanning resumed during the second connect's dial")
+	}
+}
+
 func TestPair(t *testing.T) {
 	k := newFakeKernel()
 	a := openTest(t, k, nil)
