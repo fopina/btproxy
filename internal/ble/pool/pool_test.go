@@ -505,6 +505,38 @@ func TestSweep(t *testing.T) {
 	}
 }
 
+// A flood of random addresses within forgetAfter stays within maxSeen, and a device heard after it still routes.
+func TestSeenCapped(t *testing.T) {
+	p, a, b, _ := newTest(t, 3)
+	got := scanning(t, p)
+	for i := range 2 * maxSeen {
+		a.advert(dev+1+uint64(i), -60)
+	}
+	p.mu.Lock()
+	n := len(p.seen)
+	p.mu.Unlock()
+	if n > maxSeen {
+		t.Errorf("%d devices", n)
+	}
+	a.advert(dev, -60)
+	b.advert(dev, -62) // not louder: still A's
+	if g := got(); len(g) != 2*maxSeen+1 {
+		t.Errorf("forwarded %d", len(g))
+	}
+}
+
+// BenchmarkRouteFlood routes advertisements from addresses that are all new, as BLE spam sends them.
+func BenchmarkRouteFlood(b *testing.B) {
+	p := newPool([]Member{{"hci0", newStub(0x1)}, {"hci1", newStub(0x2)}}, 3, logx.Discard())
+	now := time.Unix(1_000_000, 0)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		p.route(i&1, ble.Advert{Addr: uint64(i), RSSI: -60}, now)
+	}
+}
+
 // A link lost before Connect returned leaves no connection behind for SetConnParams to find.
 func TestDroppedDuringConnect(t *testing.T) {
 	p, a, _, _ := newTest(t, 3)
