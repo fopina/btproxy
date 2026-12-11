@@ -667,6 +667,21 @@ func ltkEvent(addr uint64, hint byte) []byte {
 	return b
 }
 
+// A save syncs the directory after the rename, which must not fail where a directory cannot be synced, as on
+// Windows.
+func TestBondSaveSyncsDirectory(t *testing.T) {
+	s, err := openBonds(t.TempDir(), testMAC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.putLTK(ltkEvent(testPeer, 1)[1:]); err != nil {
+		t.Fatal(err)
+	}
+	if !s.has(testPeer) {
+		t.Error("no key")
+	}
+}
+
 func TestBondsStoredAndLoaded(t *testing.T) {
 	dir := t.TempDir()
 	k := newFakeKernel()
