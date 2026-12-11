@@ -94,6 +94,8 @@ type Adapter struct {
 	mac  uint64
 	tm   timings
 
+	channels ble.ChannelClassifier // sent each time the controller powers on
+
 	mu      sync.Mutex
 	devices map[dbus.ObjectPath]*device // advertisement state of the devices BlueZ reports, see maxDevices
 	scanFn  func(ble.Advert)            // nil while not scanning
@@ -119,6 +121,9 @@ type Options struct {
 	RestartCmd string
 	// RawAdverts selects where advertisements come from (see raw.go).
 	RawAdverts RawMode
+	// AvoidChannels marks BLE data channels as bad on the controller, each time it powers on (see
+	// ble.ChannelClassifier).
+	AvoidChannels *ble.ChannelMap
 	// Log receives the adapter's log lines; nil discards them.
 	Log *logx.Logger
 
@@ -176,6 +181,8 @@ func Open(name string, opt Options) (*Adapter, error) {
 	if err := a.setProperty(a.path, ifAdapter+".Powered", true); err != nil {
 		return nil, fmt.Errorf("power on %s: %w", name, err)
 	}
+	a.channels = ble.ChannelClassifier{Avoid: opt.AvoidChannels, Send: a.setChannels, Log: a.log}
+	a.channels.Apply()
 
 	if err := a.addMatches(); err != nil {
 		return nil, err
@@ -296,6 +303,17 @@ func (a *Adapter) devicePath(addr uint64) dbus.ObjectPath {
 	return dbus.ObjectPath(string(a.path) + "/dev_" + strings.ReplaceAll(ble.FormatMAC(addr), ":", "_"))
 }
 
+// Bonded implements ble.Bonder: whether BlueZ has the device paired or bonded.
+func (a *Adapter) Bonded(addr uint64) bool {
+	p := a.devicePath(addr)
+	for _, prop := range []string{"Paired", "Bonded"} {
+		if v, err := a.getProperty(p, ifDevice+"."+prop); err == nil && v.Value() == true {
+			return true
+		}
+	}
+	return false
+}
+
 // ClearCache removes the device from BlueZ, which drops its cached GATT database, unless it is paired or
 // bonded: RemoveDevice would delete the bond too, and BlueZ has no call that clears only the GATT cache. For
 // those devices this reports success and keeps the cache; BlueZ re-reads it only when the device's Service
@@ -308,10 +326,8 @@ func (a *Adapter) ClearCache(addr uint64) error {
 	if connected {
 		return errors.New("device is connected")
 	}
-	for _, prop := range []string{"Paired", "Bonded"} {
-		if v, err := a.getProperty(p, ifDevice+"."+prop); err == nil && v.Value() == true {
-			return nil
-		}
+	if a.Bonded(addr) {
+		return nil
 	}
 	err := a.call(a.path, ifAdapter+".RemoveDevice", p).Err
 	var de dbus.Error

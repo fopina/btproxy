@@ -68,6 +68,9 @@ const (
 	msgBTSetConnParamsResponse          = 146
 	msgDeviceCapabilitiesRequest        = 149
 	msgDeviceCapabilitiesResponse       = 150
+	msgListEntitiesUpdateResponse       = 116
+	msgUpdateStateResponse              = 117
+	msgUpdateCommandRequest             = 118
 )
 
 // API version this server speaks (ESPHome 2026.x).
@@ -112,6 +115,7 @@ type deviceInfo struct {
 	SuggestedArea                  string
 	FeatureFlags                   uint32
 	EncryptionSupported            bool
+	Provisionable                  bool
 }
 
 func encHelloResponse(serverInfo, name string) []byte {
@@ -136,9 +140,10 @@ func encDeviceInfo(d deviceInfo) []byte {
 	e.uint(15, uint64(d.FeatureFlags))
 	e.str(16, d.SuggestedArea)
 	e.str(18, d.BTMAC)
-	// Home Assistant offers to provision a key on a plaintext device that claims encryption support, which the
-	// proxy cannot store, so it is reported only while the API is encrypted.
+	// Home Assistant sets a key on a device without one that claims encryption support, so it is claimed only
+	// with a key or where the proxy can save one (see Server.provisionable).
 	e.bool(19, d.EncryptionSupported)
+	e.bool(26, d.Provisionable)
 	return e.b
 }
 

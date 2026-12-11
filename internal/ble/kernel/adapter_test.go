@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -44,6 +45,9 @@ type fakeKernel struct {
 
 	emit func(ble.Advert)
 	mon  *fakeMonitor
+
+	chanMaps []ble.ChannelMap // channel classifications sent
+	chanErr  error
 }
 
 func newFakeKernel() *fakeKernel {
@@ -141,6 +145,23 @@ func (k *fakeKernel) dialATT(_, _ uint64, _ uint32, secure bool, _ func() bool) 
 
 func (k *fakeKernel) stackRunning() bool { return k.running.Load() }
 
+func (k *fakeKernel) setChannels(_ uint16, m ble.ChannelMap) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	// Like the controller: powered on, or the command would not reach it.
+	if n := len(k.params[opSetPowered]); n == 0 || !bytes.Equal(k.params[opSetPowered][n-1], []byte{1}) {
+		return errors.New("controller not powered")
+	}
+	k.chanMaps = append(k.chanMaps, m)
+	return k.chanErr
+}
+
+func (k *fakeKernel) channelMaps() []ble.ChannelMap {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.chanMaps)
+}
+
 type fakeMonitor struct {
 	emit atomic.Pointer[func(ble.Advert)]
 	stop chan struct{}
@@ -167,6 +188,8 @@ func (s *fakeSocket) Secure() error {
 	s.mu.Unlock()
 	return nil
 }
+
+func (s *fakeSocket) Flush(time.Duration) {}
 
 func openTest(t *testing.T, k *fakeKernel, tweak func(*Options)) *Adapter {
 	t.Helper()
@@ -855,6 +878,36 @@ func TestPoweredOffIsSetUpAgain(t *testing.T) {
 	bletest.WaitFor(t, "monitor again", func() bool { return k.count(opAddAdvMonitor) >= 2 })
 }
 
+// The channel classification goes to the controller once it is powered, and again after each power-on, which
+// resets it.
+func TestChannelClassificationAfterPowerOn(t *testing.T) {
+	k := newFakeKernel()
+	avoid, err := ble.ParseAvoidWiFi("6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openTest(t, k, func(o *Options) { o.AvoidChannels = avoid })
+	if got := k.channelMaps(); len(got) != 1 || got[0] != *avoid {
+		t.Fatalf("maps sent %x, want [%x]", got, *avoid)
+	}
+	k.event(evNewSettings, []byte{0, 0, 0, 0})
+	bletest.WaitFor(t, "sent again", func() bool { return len(k.channelMaps()) == 2 })
+	if got := k.channelMaps()[1]; got != *avoid {
+		t.Errorf("map %x, want %x", got, *avoid)
+	}
+}
+
+// Without the option every channel is marked usable, undoing an earlier run's map on a controller that stayed
+// powered; a controller without the command changes nothing.
+func TestChannelClassificationOff(t *testing.T) {
+	k := newFakeKernel()
+	k.chanErr = errors.New("unknown command")
+	openTest(t, k, nil)
+	if got := k.channelMaps(); len(got) != 1 || got[0] != ble.AllChannels() {
+		t.Fatalf("maps sent %x, want every channel", got)
+	}
+}
+
 func connLoops() int {
 	var b bytes.Buffer
 	pprof.Lookup("goroutine").WriteTo(&b, 2)
@@ -1009,4 +1062,35 @@ func TestBluetoothdStartingLaterIsReported(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	k.running.Store(true)
 	bletest.WaitFor(t, "reported again", func() bool { return strings.Count(logs.String(), "bluetoothd started") == 2 })
+}
+
+// Bonded follows the bond store: no key, a key once the kernel hands one over, none after Unpair.
+func TestBondedReportsLTK(t *testing.T) {
+	k := newFakeKernel()
+	a := openTest(t, k, nil)
+	if a.Bonded(testPeer) {
+		t.Fatal("bonded before any key")
+	}
+	k.event(evNewLTK, ltkEvent(testPeer, 1))
+	bletest.WaitFor(t, "bonded", func() bool { return a.Bonded(testPeer) })
+	if err := a.Unpair(testPeer); err != nil {
+		t.Fatal(err)
+	}
+	if a.Bonded(testPeer) {
+		t.Error("still bonded after Unpair")
+	}
+}
+
+// A bonds file as encoding/json wrote it before (indented, a list with no keys as null) still loads.
+func TestBondsFileFromEarlierVersions(t *testing.T) {
+	dir := t.TempDir()
+	key := hex.EncodeToString(ltkEvent(testPeer, 1)[1:])
+	old := "{\n\t\"ltks\": [\n\t\t\"" + key + "\"\n\t],\n\t\"irks\": null\n}"
+	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("bonds-%012x.json", testMAC)), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := openTest(t, newFakeKernel(), func(o *Options) { o.BondDir = dir })
+	if !a.Bonded(testPeer) {
+		t.Error("bond from the earlier file not loaded")
+	}
 }

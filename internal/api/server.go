@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
@@ -23,10 +24,16 @@ type Config struct {
 	Logs           *Logs        // log stream for clients that subscribe to logs; nil sends none
 	Backend        string       // backend and adapter names, for the configuration dump
 	Adapter        string
-	EncryptionKey  []byte         // 32-byte API encryption key; nil serves plaintext only
-	AdvFilter      *ble.AdvFilter // advertisements to forward; nil forwards all
-	Restart        func()         // restarts the proxy, for the restart button; nil leaves the button out
-	LastProblem    func() string  // the latest warning or error; nil leaves the sensor out
+	EncryptionKey  []byte // 32-byte API encryption key; nil serves plaintext only
+	// SetKey saves an encryption key Home Assistant sends (nil clears the key) and makes it take effect, by
+	// restarting the proxy shortly after it returns. Nil refuses key changes. Without a key, a SetKey makes the
+	// proxy provisionable: it also takes encrypted connections with the all-zeros key, over which Home Assistant
+	// sends the key without exposing it to anyone listening.
+	SetKey      func(key []byte) error
+	AdvFilter   *ble.AdvFilter // advertisements to forward; nil forwards all
+	Update      UpdateSource   // the latest release, for the update entity; nil leaves the entity out
+	Restart     func()         // restarts the proxy, for the restart button; nil leaves the button out
+	LastProblem func() string  // the latest warning or error; nil leaves the sensor out
 }
 
 // A client that opens a connection and stalls is dropped, and quickly while it has proved nothing, so that
@@ -42,10 +49,16 @@ const (
 // has a few requests waiting for the radio. A GATT request over the queue limits fails with a GATT error.
 const (
 	maxClients        = 16
+	maxClientsPerHost = 4  // Home Assistant opens one; a host cannot take the slots of others
 	maxClientWorkers  = 32 // device and connection parameter requests running for one client
 	maxGATTQueue      = 256
 	maxGATTQueueBytes = 1 << 20 // of write data, per connection
 )
+
+// disconnectDrain bounds how long a client's disconnect waits for the GATT requests it sent before it. An ESP32
+// proxy handles a client's messages in order, so writes sent just before a disconnect still reach the device;
+// a request stuck on the device must not hold the disconnect for long.
+const disconnectDrain = 5 * time.Second
 
 // advBatchSize and advFlushInterval follow ESPHome's batching of raw advertisements: a batch is sent when it
 // is full or advFlushInterval after its first advertisement.
@@ -61,6 +74,8 @@ type Server struct {
 	adapter ble.Adapter
 	log     *logx.Logger
 
+	keyChanged atomic.Bool // a key from a client was saved, and the restart that applies it is pending
+
 	mu       sync.Mutex
 	clients  map[*client]bool
 	conns    map[uint64]*btConn
@@ -73,11 +88,16 @@ type Server struct {
 
 	scanKick chan struct{} // scanner status changed: tell the subscribers
 
-	stats    stats    // see stats.go
-	entities []entity // in the order they are listed; fixed by NewServer
+	stats    stats      // see stats.go
+	statesMu sync.Mutex // orders state snapshots with their sending; taken before mu, never under it
+	entities []entity   // in the order they are listed; fixed by NewServer
 
-	helloTimeout time.Duration // fields so the tests can shorten them
-	setupTimeout time.Duration
+	accepted   uint64 // clients ever accepted, to order them; guarded by mu
+	perHostMax int    // maxClientsPerHost; a field so the tests can raise it
+
+	helloTimeout    time.Duration // fields so the tests can shorten them
+	setupTimeout    time.Duration
+	disconnectDrain time.Duration
 }
 
 // btConn is a connection slot. conn is nil while the connection is being made; dropped records a link that
@@ -89,6 +109,15 @@ type btConn struct {
 	queue      []gattJob
 	queueBytes int // write data in queue
 	running    bool
+	queued     uint64  // requests ever queued
+	done       uint64  // and finished
+	drained    []drain // disconnects waiting for requests queued before them
+}
+
+// drain is a disconnect waiting until the connection's done count reaches upTo.
+type drain struct {
+	upTo uint64
+	ch   chan struct{}
 }
 
 type gattJob struct {
@@ -104,7 +133,8 @@ func NewServer(cfg Config, adapter ble.Adapter, log *logx.Logger) *Server {
 	s := &Server{
 		cfg: cfg, adapter: adapter, log: log,
 		clients: map[*client]bool{}, conns: map[uint64]*btConn{}, scanKick: make(chan struct{}, 1),
-		helloTimeout: helloTimeout, setupTimeout: setupTimeout,
+		helloTimeout: helloTimeout, setupTimeout: setupTimeout, disconnectDrain: disconnectDrain,
+		perHostMax: maxClientsPerHost,
 	}
 	s.initScanner()
 	s.initStats()
@@ -131,17 +161,6 @@ func (s *Server) Serve(l net.Listener) error {
 			continue
 		}
 		delay = 0
-		s.mu.Lock()
-		full := len(s.clients) >= maxClients // only this loop adds clients, so the count cannot grow past the check
-		s.mu.Unlock()
-		if full {
-			if time.Since(lastFull) > time.Minute { // a flood of connections must not flood the log too
-				s.log.Warn("too many clients, refusing connections", "max", maxClients, "from", c.RemoteAddr().String())
-				lastFull = time.Now()
-			}
-			c.Close()
-			continue
-		}
 		if tc, ok := c.(*net.TCPConn); ok {
 			tc.SetNoDelay(true)
 			// Clients only ping while they receive nothing, and a scanning proxy sends all the time, so
@@ -149,12 +168,96 @@ func (s *Server) Serve(l net.Listener) error {
 			tc.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second,
 				Interval: 10 * time.Second, Count: 3})
 		}
-		cl := newClient(s, c, s.log.With("client", c.RemoteAddr().String()))
+		host := remoteHost(c)
+		// Only this loop adds clients, so the counts cannot grow past the checks.
 		s.mu.Lock()
-		s.clients[cl] = true
+		refused, evict := s.admit(host)
+		var cl *client
+		if refused == "" {
+			if evict != nil {
+				delete(s.clients, evict) // its reader removes it again, which does nothing more
+			}
+			cl = newClient(s, c, s.log.With("client", c.RemoteAddr().String()))
+			cl.host = host
+			s.accepted++
+			cl.seq = s.accepted
+			s.clients[cl] = true
+		}
 		s.mu.Unlock()
+		if evict != nil {
+			evict.log.Debug("client dropped for a new one", "from", c.RemoteAddr().String())
+			evict.c.Close()
+		}
+		if refused != "" {
+			if time.Since(lastFull) > time.Minute { // a flood of connections must not flood the log too
+				s.log.Warn(refused+", refusing connections", "max", maxClients, "per_host", s.perHostMax,
+					"from", c.RemoteAddr().String())
+				lastFull = time.Now()
+			}
+			c.Close()
+			continue
+		}
 		go cl.run()
 	}
+}
+
+// admit decides on a new client from host, under s.mu: refused says why it is not taken, and evict is a client
+// to drop for it.
+//
+// A host holds at most perHostMax slots. A new client from a host that holds them all takes the place of that
+// host's oldest client, one that has not set up (see client.proved) first: a client whose peer went away keeps
+// its slot until TCP keepalive finds it, about a minute, and Home Assistant reconnecting after a network drop
+// must not be refused for its own dead connections. Only that host loses a client.
+//
+// When all slots are taken, the oldest client that has not set up makes room, so connections that prove nothing
+// cannot keep a client out that can. With encryption only the key proves anything; without it any Hello does,
+// and hosts that send one can still take every slot.
+func (s *Server) admit(host string) (refused string, evict *client) {
+	older := func(a, b *client) bool { return b == nil || a.seq < b.seq }
+	n := 0
+	var ownOldest, ownUnproved, unproved *client
+	for c := range s.clients {
+		if !c.proved && older(c, unproved) {
+			unproved = c
+		}
+		if c.host != host {
+			continue
+		}
+		n++
+		if older(c, ownOldest) {
+			ownOldest = c
+		}
+		if !c.proved && older(c, ownUnproved) {
+			ownUnproved = c
+		}
+	}
+	if n >= s.perHostMax {
+		if ownUnproved != nil {
+			return "", ownUnproved
+		}
+		return "", ownOldest
+	}
+	if len(s.clients) < maxClients {
+		return "", nil
+	}
+	if unproved == nil {
+		return "too many clients", nil
+	}
+	return "", unproved
+}
+
+// remoteHost is the address a client connects from, without the port.
+func remoteHost(c net.Conn) string {
+	a := c.RemoteAddr().String()
+	if h, _, err := net.SplitHostPort(a); err == nil {
+		return h
+	}
+	return a
+}
+
+// provisionable tells whether Home Assistant may set the first key, over a session with the all-zeros key.
+func (s *Server) provisionable() bool {
+	return Encryption && s.cfg.EncryptionKey == nil && s.cfg.SetKey != nil
 }
 
 func (s *Server) featureFlags() uint32 {
@@ -185,11 +288,17 @@ func (s *Server) subscribeAdverts(c *client, on bool) {
 	s.updateScan()
 }
 
-// subscribeStates has c sent the entity states from now on.
+// subscribeStates has c sent the entity states from now on, starting with the current ones. Under statesMu,
+// like pushStates, so a push cannot reach c ahead of an older initial snapshot.
 func (s *Server) subscribeStates(c *client) {
+	s.statesMu.Lock()
+	defer s.statesMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	c.statesSubscribed = true
+	s.mu.Unlock()
+	for _, m := range s.states() {
+		c.send(m.typ, m.payload)
+	}
 }
 
 // updateScan starts scanning when the first client subscribes to advertisements and stops after the last
@@ -455,6 +564,41 @@ func (a *connAttempt) settle(conn ble.Conn) (withdrawn, dropped bool) {
 	return withdrawn, dropped
 }
 
+// requestDisconnect handles a client's disconnect: GATT requests already queued on the connection run first,
+// for up to s.disconnectDrain, as they would on an ESP32 proxy, which handles a client's messages in order.
+// Writes without response followed at once by a disconnect are common, and must not be dropped.
+//
+// A connect for addr that arrives during the wait finds the slot and is answered "already connected", and
+// the delayed disconnect then drops that link. An ESP32 proxy would disconnect first and connect again. It
+// needs a client to reconnect before its own disconnect has completed, which Home Assistant does not do, so
+// the connect is not held back.
+func (s *Server) requestDisconnect(addr uint64) {
+	s.mu.Lock()
+	bc := s.conns[addr]
+	var wait chan struct{}
+	if bc != nil && bc.conn != nil && bc.done < bc.queued {
+		wait = make(chan struct{})
+		bc.drained = append(bc.drained, drain{upTo: bc.queued, ch: wait})
+	}
+	s.mu.Unlock()
+	if wait != nil {
+		t := time.NewTimer(s.disconnectDrain)
+		select {
+		case <-wait:
+		case <-t.C:
+			s.log.Warn("gatt requests still running at disconnect, disconnecting anyway", "addr", ble.FormatMAC(addr))
+		}
+		t.Stop()
+		s.mu.Lock()
+		gone := s.conns[addr] != bc // the link dropped, or the last client left, meanwhile: already reported
+		s.mu.Unlock()
+		if gone {
+			return
+		}
+	}
+	s.disconnect(addr)
+}
+
 // disconnect ends the connection on addr, or withdraws the connect still making it.
 func (s *Server) disconnect(addr uint64) {
 	a, conn := s.attempt(addr)
@@ -515,6 +659,7 @@ func (s *Server) enqueue(j gattJob) {
 	}
 	bc.queue = append(bc.queue, j)
 	bc.queueBytes += len(j.r.data)
+	bc.queued++
 	start := !bc.running
 	bc.running = true
 	s.mu.Unlock()
@@ -543,5 +688,17 @@ func (s *Server) runQueue(bc *btConn) {
 		}
 		s.mu.Unlock()
 		j.c.gatt(conn, j.typ, j.r)
+		s.mu.Lock()
+		bc.done++
+		waiting := bc.drained[:0]
+		for _, d := range bc.drained {
+			if bc.done >= d.upTo {
+				close(d.ch)
+			} else {
+				waiting = append(waiting, d)
+			}
+		}
+		bc.drained = waiting
+		s.mu.Unlock()
 	}
 }

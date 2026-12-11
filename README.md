@@ -2,7 +2,7 @@ This is a fork of [yuzi-co/btproxy](https://github.com/yuzi-co/btproxy); see [up
 
 ## CHANGELIST
 
-Changes in this fork are tracked in [PR #1](https://github.com/fopina/btproxy/pull/1).
+Changes in this fork are tracked in [PR #1](https://github.com/fopina/btproxy/pull/1) and the [upstream v0.10.0 sync in PR #5](https://github.com/fopina/btproxy/pull/5).
 
 - Updated the CI push trigger to follow the `main` branch.
 - Removed OpenWrt and Linux package builds and repository publishing; tagged releases now publish static binary archives and Docker images only.
@@ -10,3 +10,4 @@ Changes in this fork are tracked in [PR #1](https://github.com/fopina/btproxy/pu
 - Added a scheduled and manually triggered workflow to open PRs for new stable upstream releases.
 - Removed MIPS builds; CI and binary releases now target Linux amd64 and ARM only.
 - Updated the README flag-table check to skip when this fork delegates documentation to upstream.
+- Synced upstream changes through v0.10.0.

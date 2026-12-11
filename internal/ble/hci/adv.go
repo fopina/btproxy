@@ -45,7 +45,9 @@ type report struct {
 
 // parseEvent calls fn for every advertising report in an HCI event packet: event code, parameter length,
 // parameters. Other events are ignored; a malformed report ends the parsing, after the reports before it.
-// Reports without an address (anonymous extended advertising) or without an RSSI are skipped.
+// Reports without an address (anonymous extended advertising) are skipped. A report without an RSSI (127, "not
+// available") gets RSSI 0, which Home Assistant takes as "no RSSI": it uses the data and keeps the source's last
+// smoothed RSSI.
 func parseEvent(ev []byte, fn func(report)) {
 	if len(ev) < 4 || ev[0] != evtLEMeta || int(ev[1]) != len(ev)-2 {
 		return
@@ -88,8 +90,11 @@ func parseEvent(ev []byte, fn func(report)) {
 		default:
 			return
 		}
-		if at == 0xff || r.rssi == 127 {
+		if at == 0xff {
 			continue
+		}
+		if r.rssi == 127 {
+			r.rssi = 0
 		}
 		// 2 and 3 are public and random identity addresses the controller resolved from a private one.
 		r.addrType = ble.AddrPublic
@@ -157,6 +162,9 @@ func (d *decoder) report(r report, now time.Time) {
 		if h := d.find(k); h != nil {
 			prev = h.ad.Data
 			h.key = 0
+			if ad.RSSI == 0 {
+				ad.RSSI = h.ad.RSSI // a response without an RSSI takes the advertisement's
+			}
 		}
 		ad.Data = ble.AppendADs(ble.AppendADs(d.buf[:0], prev), r.data)
 	case d.active && r.scannable:

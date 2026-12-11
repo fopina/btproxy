@@ -27,6 +27,8 @@ func TestFlagsMatchTable(t *testing.T) {
 		if s.docWith != "" && !inTable[s.docWith] {
 			t.Errorf("%s shares a README row with %s, which is not in the table", s.name, s.docWith)
 		}
+	}
+	for _, s := range a.table {
 		if !s.here() {
 			delete(inTable, s.name)
 		}
@@ -62,7 +64,7 @@ func TestSettingsPageSections(t *testing.T) {
 	}
 	var want []string
 	for _, s := range a.table {
-		if s.onPage() && s.forBackend("bluez") {
+		if s.onPageFor("bluez") {
 			want = append(want, s.name)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/signal"
@@ -56,6 +57,7 @@ var (
 	scanPause         bool
 	connectRetries    int
 	connectRetryDelay time.Duration
+	avoidChannels     *ble.ChannelMap // from -avoid-wifi, parsed in main
 )
 
 // setBackendOptions copies the flags the backends read into the variables above, once the settings file is
@@ -74,8 +76,12 @@ func setBackendOptions(a *app) {
 
 func main() {
 	a, err := newApp(flag.NewFlagSet("btproxy", flag.ExitOnError), os.Args[1:])
+	setupMain(a) // before the settings file's error: uninstalling must not need it
 	if err != nil {
 		fatal(a.log, "settings file", "path", a.configPath, "err", err)
+	}
+	if serviceMain(a) {
+		return
 	}
 	a.run()
 }
@@ -98,9 +104,16 @@ func (a *app) run() {
 	if !ok {
 		fatal(log, "unknown scan mode", "scan-mode", a.str("scan-mode"))
 	}
-	key, err := encryptionKey(a.str("encryption-key"), a.str("encryption-key-file"), os.Getenv("BTPROXY_ENCRYPTION_KEY"))
+	key, keys, fixed, err := a.keySetup()
 	if err != nil {
 		fatal(log, "encryption key", "err", err)
+	}
+	var setKey func([]byte) error
+	switch {
+	case keys != nil:
+		setKey = a.setKey(keys)
+	case fixed != "":
+		log.Warn("-encryption-provision is set, but Home Assistant cannot change the key: " + fixed)
 	}
 	if key != nil && !api.Encryption {
 		fatal(log, "encryption key set, but this build has no encryption (built with -tags nonoise)")
@@ -108,6 +121,9 @@ func (a *app) run() {
 	advFilter, err := ble.ParseAdvFilter(a.str("adv-allow"), a.str("adv-deny"), a.boolean("adv-deny-random"))
 	if err != nil {
 		fatal(log, "advertisement filter", "err", err)
+	}
+	if avoidChannels, err = ble.ParseAvoidWiFi(a.str("avoid-wifi")); err != nil {
+		fatal(log, "avoid-wifi", "err", err)
 	}
 	backend := a.str("backend")
 	if backend == "auto" && autoBackend != nil {
@@ -122,14 +138,27 @@ func (a *app) run() {
 		log.Info("advertisement filter", "filter", advFilter.String())
 	}
 	nodes, err := planNodes(a.str("adapter"), listen, a.str("name"), a.str("friendly-name"))
+	if err == nil {
+		err = poolAllowed(backend, nodes)
+	}
 	if err != nil {
 		fatal(log, "adapters", "err", err)
+	}
+	// The update entity, one source for every node; nil (an interface without a value) leaves it out.
+	var updates api.UpdateSource
+	var updr *updater
+	var servers []*api.Server
+	if updateWanted(version, a.boolean("update-check")) { // before the source, which reads the package lists
+		if src, ok := platformUpdateSource(); ok {
+			updr = newUpdater(version, src, log)
+			updates = updr
+		}
 	}
 	var responders []*mdns.Responder
 	macs := map[string]string{}
 	served := make(chan error, len(nodes))
 	for i, n := range nodes {
-		adapter, err := newAdapter(n.adapter, log)
+		adapter, slots, err := openNode(n, newAdapter, a.integer("connections"), log)
 		if err != nil && i > 0 {
 			// A missing extra adapter must not take the others down; restart the proxy once it is back.
 			log.Error("open adapter, not serving it", "adapter", n.adapter, "err", err)
@@ -156,7 +185,7 @@ func (a *app) run() {
 			log.Warn(notEncryptedWarning, "listen", l.Addr().String())
 		}
 		log.Info("btproxy started", "version", version, "listen", l.Addr().String(), "name", n.name,
-			"adapter", n.adapter, "bt_mac", ble.FormatMAC(adapter.MAC()), "encryption", key != nil)
+			"adapter", n.adapter, "bt_mac", ble.FormatMAC(adapter.MAC()), "connections", slots, "encryption", key != nil)
 		if a.boolean("mdns") {
 			if r := startMDNS(log, n.name, n.friendly, m, l.Addr().(*net.TCPAddr).Port, a.str("mdns-iface"), key != nil); r != nil {
 				responders = append(responders, r)
@@ -168,9 +197,9 @@ func (a *app) run() {
 		}
 		srv := api.NewServer(api.Config{
 			Name: n.name, FriendlyName: n.friendly, MAC: m, SuggestedArea: a.str("area"),
-			Version: esphomeVersion, ProjectVersion: version, MaxConnections: a.integer("connections"), ScanMode: mode,
+			Version: esphomeVersion, ProjectVersion: version, MaxConnections: slots, ScanMode: mode,
 			Logs: a.logs, Backend: backend, Adapter: n.adapter,
-			EncryptionKey: key, AdvFilter: advFilter,
+			EncryptionKey: key, SetKey: setKey, AdvFilter: advFilter, Update: updates,
 			Restart: func() { a.stop("restart requested through the API", true) },
 			LastProblem: func() string {
 				line, _ := a.problems.lastProblem()
@@ -178,13 +207,30 @@ func (a *app) run() {
 			},
 		}, adapter, nlog)
 		a.addNode(n.name, adapter, l, srv)
+		servers = append(servers, srv)
 		go func() { served <- srv.Serve(l) }()
 	}
 	a.mu.Lock()
 	a.responders = responders
 	a.mu.Unlock()
+	if updr != nil {
+		updr.onChange = func() {
+			for _, s := range servers {
+				s.PushStates()
+			}
+		}
+		go updr.run(nil) // until the process ends
+	}
 	if err := a.startUI(a.str("ui"), uiPassword, tokenLogin); err != nil {
 		fatal(log, "settings page", "err", err)
+	}
+	if addr := a.str("metrics"); addr != "" {
+		if err := a.startMetrics(addr, backend); err != nil {
+			log.Error("metrics not served", "listen", addr, "err", err) // optional: the proxy serves on
+		}
+	}
+	if path := a.str("status-file"); path != "" {
+		a.startStatusFile(path)
 	}
 	go a.stopOnSignal()
 	startTray(a)
@@ -231,18 +277,21 @@ func (a *app) stopOnSignal() {
 }
 
 // encryptionKey decodes the API key from the flag, the key file or the environment, in that order of
-// preference. No key means a plaintext API.
-func encryptionKey(flagValue, file, env string) ([]byte, error) {
+// preference. No key means a plaintext API. With missingOK, a key file that is missing or empty holds no key
+// yet, rather than being an error.
+func encryptionKey(flagValue, file, env string, missingOK bool) ([]byte, error) {
 	if flagValue != "" && file != "" {
 		return nil, errors.New("-encryption-key and -encryption-key-file are both set")
 	}
 	s := flagValue
 	if file != "" {
 		b, err := os.ReadFile(file)
-		if err != nil {
+		switch {
+		case missingOK && errors.Is(err, fs.ErrNotExist):
+		case err != nil:
 			return nil, err
 		}
-		if s = strings.TrimSpace(string(b)); s == "" {
+		if s = strings.TrimSpace(string(b)); s == "" && !missingOK {
 			return nil, fmt.Errorf("%s is empty", file)
 		}
 	}

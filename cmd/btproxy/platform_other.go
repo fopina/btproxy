@@ -31,6 +31,9 @@ func platformFatal(string, []any)      {}
 func beforeExit()                      {}
 func autostartField() (ui.Field, bool) { return ui.Field{}, false }
 func setAutostartFromUI(bool) error    { return nil }
+func setupMain(*app)                   {}
+func serviceMain(*app) bool            { return false }
+func serviceExit(bool)                 {}
 
 // makeConfigDir does nothing: the settings file's directory (/etc) exists.
 func makeConfigDir(string) error { return nil }

@@ -183,8 +183,14 @@ func (s *Server) slots() (connected, free int) {
 	return connected, s.cfg.MaxConnections - len(s.conns)
 }
 
-// rssMiB is the process's resident memory from /proc/self/statm, in MiB.
+// rssMiB is the process's resident memory, in MiB.
 func rssMiB() (float32, bool) {
+	b, ok := rssBytes()
+	return float32(b) / (1 << 20), ok
+}
+
+// rssBytes is the process's resident memory from /proc/self/statm.
+func rssBytes() (uint64, bool) {
 	b, err := os.ReadFile("/proc/self/statm")
 	if err != nil {
 		return 0, false
@@ -197,7 +203,7 @@ func rssMiB() (float32, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return float32(pages*uint64(os.Getpagesize())) / (1 << 20), true
+	return pages * uint64(os.Getpagesize()), true
 }
 
 // sendEntities answers ListEntitiesRequest.
@@ -227,8 +233,12 @@ func (s *Server) states() []stateMsg {
 }
 
 // pushStates sends every entity's state to the clients subscribed to states. They may be dropped for a
-// client that is behind: the next push brings them again.
+// client that is behind: the next push brings them again. statesMu keeps the pushes in the order of their
+// snapshots: without it, a snapshot taken just before a change could be sent after the one taken just
+// after it, and the client would keep the stale value until the next push.
 func (s *Server) pushStates() {
+	s.statesMu.Lock()
+	defer s.statesMu.Unlock()
 	msgs := s.states()
 	s.fanOut(func(c *client) {
 		if c.statesSubscribed {

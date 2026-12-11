@@ -105,13 +105,13 @@ func event(sub byte, reports ...[]byte) []byte {
 func TestParseSkips(t *testing.T) {
 	var n int
 	count := func(report) { n++ }
-	// Two reports in one event, one without an RSSI (127), and an anonymous one.
+	// Three reports in one event: one without an RSSI (127), which is kept, and an anonymous one.
 	parseEvent(event(subLEExtAdvReport,
 		extReport(0x10, 1, "c00000000001", 0xc0, nil),
 		extReport(0x10, 1, "c00000000002", 0x7f, nil),
 		extReport(0x00, 0xff, "000000000000", 0xc0, nil)), count)
-	if n != 1 {
-		t.Errorf("%d reports, want 1", n)
+	if n != 2 {
+		t.Errorf("%d reports, want 2", n)
 	}
 	// Truncated and mismatched events, and other LE Meta subevents.
 	n = 0
@@ -303,5 +303,38 @@ func TestFilter(t *testing.T) {
 		if got := runFilter(filterProg(c.index), c.pkt) != 0; got != c.pass {
 			t.Errorf("%s: passed %v, want %v", c.name, got, c.pass)
 		}
+	}
+}
+
+// A report without an RSSI (127) still carries data: it is passed on with RSSI 0, which Home Assistant takes as
+// "no RSSI", instead of being dropped.
+func TestDecoderNoRSSI(t *testing.T) {
+	var got []ble.Advert
+	d := decoder{emit: keep(&got)}
+	now := time.Unix(1000, 0)
+	ad := []byte{2, 1, 6}
+	d.event(event(subLEExtAdvReport, extReport(0x00, 1, "c00000000001", 0x7f, ad)), now)
+	if len(got) != 1 || got[0].RSSI != 0 || !bytes.Equal(got[0].Data, ad) {
+		t.Fatalf("got %+v", got)
+	}
+
+	// Dropping the last fragment of an extended advertisement for it left the device marked as mid-fragment,
+	// so its next advertisement was taken for a continuation and lost.
+	got = nil
+	d.event(event(subLEExtAdvReport, extReport(0x20, 1, "c00000000002", 0xc0, ad)), now) // first fragment
+	d.event(event(subLEExtAdvReport, extReport(0x00, 1, "c00000000002", 0x7f, ad)), now) // last, no RSSI
+	d.event(event(subLEExtAdvReport, extReport(0x00, 1, "c00000000002", 0xbe, ad)), now) // next advertisement
+	if len(got) != 2 || got[0].RSSI != -64 || got[1].RSSI != -66 {
+		t.Fatalf("fragments: %+v", got)
+	}
+
+	// With active scanning, a scan response without an RSSI takes the held advertisement's.
+	got = nil
+	d.active = true
+	rsp := evScanRsp[:len(evScanRsp)-2] + "7f"
+	d.event(unhex(t, evAdvInd), now)
+	d.event(unhex(t, rsp), now)
+	if len(got) != 1 || got[0].RSSI != -67 {
+		t.Fatalf("scan response: %+v", got)
 	}
 }

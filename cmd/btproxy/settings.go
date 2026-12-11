@@ -66,6 +66,11 @@ func settingsTable() []setting {
 			section: "Device", label: "MAC (unique id)", help: "Home Assistant keys the device on it. Empty: detected.",
 			check: checkMAC, doc: "unique id Home Assistant keys the device on",
 			docDefault: "first interface MAC that is neither locally administered nor a hypervisor's"},
+		{name: "update-check", def: true,
+			usage:   "show the latest btproxy version in Home Assistant: from GitHub on Windows, from the apt or opkg package lists on Linux",
+			section: "Device", label: "Check for updates",
+			help: "Windows asks GitHub daily; Linux reads what apt update or opkg update downloaded.",
+			doc:  "see [Updates](#updates)"},
 		{name: "listen", def: ":6053",
 			usage:   "API listen address; with several adapters, the first of consecutive ports, or a comma-separated list",
 			section: "Network", label: "API listen address", help: "Host and port, such as :6053.", check: checkListen,
@@ -76,12 +81,21 @@ func settingsTable() []setting {
 			usage:   "comma-separated interfaces to advertise on (default: all with IPv4, except container, VM and VPN ones)",
 			section: "Network", label: "mDNS interfaces", help: "Comma-separated. Empty: all with IPv4.", check: checkIfaces,
 			doc: "comma-separated, see [mDNS](#mdns)", docDefault: "all up IPv4 interfaces except container, VM, VPN"},
+		{name: "metrics", def: "", usage: "serve Prometheus metrics at /metrics on this address, such as :9101; no password",
+			section: "Network", label: "Metrics address",
+			help:  "Prometheus /metrics, such as :9101. No password: keep it on a trusted network. Empty turns it off.",
+			check: checkMetrics, doc: "Prometheus metrics address, see [Metrics](#metrics)"},
 		{name: "encryption-key", def: "",
 			usage:   "API encryption key, base64 of 32 bytes as in ESPHome's api: encryption: key: (visible in ps; prefer -encryption-key-file or $BTPROXY_ENCRYPTION_KEY)",
 			section: "Network", label: "API encryption key", kind: ui.Secret,
 			help: "Base64 of 32 bytes, as in ESPHome's api: encryption: key:. Empty: no encryption.", check: checkKey,
 			doc: "see [Encryption](#encryption); also `$BTPROXY_ENCRYPTION_KEY`"},
 		{name: "encryption-key-file", def: "", usage: "file holding the API encryption key", docWith: "encryption-key"},
+		{name: "encryption-provision", def: false,
+			usage:   "let Home Assistant set the API encryption key, and change or clear it; it goes to -encryption-key-file, else the settings file",
+			section: "Network", label: "Let Home Assistant set the encryption key",
+			help: "Home Assistant then sets a key when it connects, and the proxy restarts with encryption.",
+			doc:  "let Home Assistant set the key; see [Encryption](#encryption)"},
 		{name: "backend", def: defaultBackend,
 			usage: "Bluetooth backend: auto (kernel, or bluez while bluetoothd runs), kernel or bluez on Linux, winrt on Windows, or fake",
 			doc:   "`auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends)", docDefault: "`auto`, `winrt` on Windows"},
@@ -114,9 +128,10 @@ func settingsTable() []setting {
 			section: "Bluetooth", label: "Wait before the first connect retry", backend: "bluez,kernel,winrt",
 			help: "Such as 1s; doubles before each further retry.", check: checkDelay,
 			doc: "wait before the first connect retry; doubles before each further one"},
-		{name: "adapter", def: "hci0", usage: "Bluetooth adapter, or a comma-separated list served as one device each",
-			section: "Linux", label: "Adapters", backend: "bluez,kernel", help: "Comma-separated, such as hci0,hci1.",
-			doc: "adapter, or comma-separated list"},
+		{name: "adapter", def: "hci0", usage: "Bluetooth adapter, or a comma-separated list served as one device each; adapters joined with + are pooled into one device",
+			section: "Linux", label: "Adapters", backend: "bluez,kernel",
+			help: "Comma-separated for a device each, such as hci0,hci1; joined with + for one device, such as hci0+hci1.",
+			doc:  "adapter, or comma-separated list; join with + to pool, see [several adapters](#several-adapters)"},
 		{name: "agent", def: true, usage: "register a BlueZ pairing agent",
 			section: "Linux", label: "Register a pairing agent", backend: "bluez"},
 		{name: "raw-adverts", def: "auto", usage: "read advertisements from the HCI monitor: auto, on or off; needs CAP_NET_RAW",
@@ -135,6 +150,11 @@ func settingsTable() []setting {
 		{name: "usb-reset", def: false, usage: "reset the adapter's USB device when nothing else brings scanning back",
 			section: "Linux", label: "Reset the USB device when nothing else brings scanning back", backend: "bluez,kernel",
 			doc: "reset the adapter's USB device when nothing else brings scanning back; see [Hangs and recovery](#hangs-and-recovery)"},
+		{name: "avoid-wifi", def: "",
+			usage:   "keep connections off the BLE data channels these comma-separated 2.4 GHz Wi-Fi channels overlap: a channel number, or centre/width in MHz such as 2447/40",
+			section: "Linux", label: "Avoid Wi-Fi channels", backend: "bluez,kernel", check: checkAvoidWiFi,
+			help: "Wi-Fi next to the adapter: a channel such as 6, or centre/width in MHz such as 2447/40. Empty: none.",
+			doc:  "keep connections off the BLE channels these Wi-Fi channels overlap; see [Wi-Fi next to the adapter](#wi-fi-next-to-the-adapter)"},
 		{name: "bond-dir", def: "/etc/btproxy", usage: "directory for the keys of bonded devices",
 			section: "Linux", label: "Directory for bonded devices' keys", backend: "kernel",
 			help: "Bonds already in the old directory stay there, so devices may need pairing again.",
@@ -150,12 +170,23 @@ func settingsTable() []setting {
 			usage: "settings page password, any user name (prefer -ui-password-file or $BTPROXY_UI_PASSWORD)",
 			doc:   "settings page password; also `$BTPROXY_UI_PASSWORD`"},
 		{name: "ui-password-file", def: "", usage: "file holding the settings page password", docWith: "ui-password"},
+		{name: "status-file", def: "",
+			usage: "write the status, as the settings page shows it, to this file as JSON every 5 s; removed on exit",
+			doc:   "status as JSON, for scripts and the LuCI page; see [Status file](#status-file)"},
 		{name: "debug", def: false, usage: "debug logging", section: "Logging", label: "Debug logging"},
 		{name: "tray", def: defaultTray(), usage: "show a tray icon (Windows; default: when there is no console)",
 			goos: "windows", doc: "Windows tray icon", docDefault: "on when there is no console"},
 		{name: "log-file", def: "",
 			usage: `log file (Windows; default: %LOCALAPPDATA%\btproxy\btproxy.log when there is no console to log to)`,
 			goos:  "windows", doc: "also log to this file (Windows)"},
+		{name: "service", def: "",
+			usage: "install, update or uninstall: register btproxy as a Windows service with the other flags given, replace the service's copy with this executable, or remove it (elevated prompt)",
+			goos:  "windows", doc: "`install`, `update` or `uninstall` the Windows service, see [Windows service](#windows-service)"},
+		{name: "service-user", def: "", usage: "with -service install: the user (SID) who may start and stop the service from the tray; default: who installs it",
+			goos: "windows", docWith: "service"},
+		{name: "setup", def: "",
+			usage: "install or uninstall: copy btproxy to the Programs folder for this user, with a Start menu shortcut, an entry in Installed apps and Start with Windows, or remove that",
+			goos:  "windows", doc: "`install` or `uninstall` btproxy for this user, see [Installing](#installing)"},
 	}
 }
 
@@ -164,6 +195,12 @@ func (s setting) here() bool { return s.goos == "" || s.goos == runtime.GOOS }
 
 // onPage tells whether the setting is in the settings file and on the settings page.
 func (s setting) onPage() bool { return s.section != "" && s.here() }
+
+// onPageFor tells whether the settings page shows the setting with backend: the encryption settings only in a
+// build with encryption.
+func (s setting) onPageFor(backend string) bool {
+	return s.onPage() && s.forBackend(backend) && !(strings.HasPrefix(s.name, "encryption-") && !api.Encryption)
+}
 
 // forBackend tells whether the setting applies to backend.
 func (s setting) forBackend(backend string) bool {
@@ -272,7 +309,7 @@ func checkKey(v string) error {
 	if v == "" {
 		return nil
 	}
-	_, err := encryptionKey(v, "", "")
+	_, err := encryptionKey(v, "", "", false)
 	return err
 }
 
@@ -283,6 +320,11 @@ func checkAdvAllow(v string) error {
 
 func checkAdvDeny(v string) error {
 	_, err := ble.ParseAdvFilter("", v, false)
+	return err
+}
+
+func checkAvoidWiFi(v string) error {
+	_, err := ble.ParseAvoidWiFi(v)
 	return err
 }
 
@@ -350,6 +392,9 @@ type app struct {
 	responders []*mdns.Responder
 	uiAddr     string // the settings page's address, once it serves
 	uiToken    string
+
+	statusMu   sync.Mutex
+	statusPath string // -status-file while it is written, "" once removed
 
 	stopOnce sync.Once
 	exit     func(reason string, restart bool) // in place of exiting in stop; set by in-process tests
@@ -612,6 +657,8 @@ func (a *app) stop(reason string, restart bool) {
 		for _, r := range rs {
 			r.Close()
 		}
+		a.removeStatus()
+		serviceExit(restart) // a Windows service stops here, and the service control manager restarts it
 		if restart {
 			err := restartSelf(env) // returns only on failure where the process image is replaced
 			if err != nil {
@@ -709,7 +756,7 @@ func (p settingsPage) Page() ui.Page {
 		page.ReadOnly = "Read only: start btproxy with -config FILE to save settings from this page."
 	}
 	for _, s := range a.table {
-		if !s.onPage() || !s.forBackend(backend) || s.name == "encryption-key" && !api.Encryption {
+		if !s.onPageFor(backend) {
 			continue
 		}
 		page.Sections = addField(page.Sections, s.section, a.field(s))

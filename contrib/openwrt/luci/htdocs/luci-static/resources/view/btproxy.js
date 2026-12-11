@@ -11,6 +11,16 @@
 // key, and see that it exists, but cannot read it.
 var KEY_FILE = '/etc/btproxy.key';
 var INIT = '/etc/init.d/btproxy';
+// The service writes the proxy's status here every 5 s (-status-file), and removes it when the proxy stops.
+var STATUS_FILE = '/var/run/btproxy-status.json';
+// A status older than this, by the page's clock, belongs to a proxy that hung or was killed.
+var STATUS_STALE = 20000;
+
+// text makes a string a text node. E() puts a string child in as HTML, and the status, settings and error messages
+// carry text that others set, such as the proxy's name.
+function text(s) {
+	return document.createTextNode(String(s));
+}
 
 var callServiceList = rpc.declare({
 	object: 'service',
@@ -30,19 +40,34 @@ function newKey() {
 	return btoa(String.fromCharCode.apply(null, bytes));
 }
 
+// The proxy's status file, or null when there is none or it does not parse: an older proxy writes none.
+function parseStatus(r) {
+	if (!r || r.code !== 0)
+		return null;
+	try {
+		var st = JSON.parse(r.stdout);
+		return Array.isArray(st.status) ? st : null;
+	}
+	catch (e) {
+		return null;
+	}
+}
+
 function loadStatus() {
 	return Promise.all([
 		callServiceList('btproxy'),
 		callServiceList('bluetoothd'),
 		fs.exec(INIT, ['enabled']),
 		fs.stat(KEY_FILE).catch(function() { return null; }),
-		fs.exec('/sbin/logread', ['-e', 'btproxy'])
+		fs.exec('/sbin/logread', ['-e', 'btproxy']),
+		fs.exec('/bin/cat', [STATUS_FILE]).catch(function() { return null; })
 	]).then(function(r) {
 		return {
 			running: isRunning(r[0], 'btproxy'),
 			bluetoothd: isRunning(r[1], 'bluetoothd'),
 			enabled: r[2].code === 0,
 			keySet: r[3] != null,
+			proxy: parseStatus(r[5]),
 			log: (r[4].stdout || '').split('\n').filter(function(l) { return l.indexOf('btproxy[') >= 0; }).slice(-40).join('\n')
 		};
 	});
@@ -59,7 +84,7 @@ return view.extend({
 			if (r.code !== 0)
 				throw new Error(r.stderr || _('Exit code %d').format(r.code));
 		}).catch(function(e) {
-			ui.addNotification(null, E('p', _('Could not run %s: %s').format(action, e.message)), 'error');
+			ui.addNotification(null, E('p', text(_('Could not run %s: %s').format(action, e.message))), 'error');
 		}).then(L.bind(this.refresh, this));
 	},
 
@@ -78,13 +103,13 @@ return view.extend({
 			]);
 			return this.afterKeyChange();
 		}, this)).catch(function(e) {
-			ui.addNotification(null, E('p', _('Could not write the key: %s').format(e.message)), 'error');
+			ui.addNotification(null, E('p', text(_('Could not write the key: %s').format(e.message))), 'error');
 		});
 	},
 
 	removeKey: function() {
 		return fs.remove(KEY_FILE).then(L.bind(this.afterKeyChange, this)).catch(function(e) {
-			ui.addNotification(null, E('p', _('Could not remove the key: %s').format(e.message)), 'error');
+			ui.addNotification(null, E('p', text(_('Could not remove the key: %s').format(e.message))), 'error');
 		});
 	},
 
@@ -128,14 +153,18 @@ return view.extend({
 
 		var row = function(label, value) {
 			return E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td left', 'width': '33%' }, label),
-				E('td', { 'class': 'td left' }, value)
+				E('td', { 'class': 'td left', 'width': '33%' }, text(label)),
+				E('td', { 'class': 'td left' }, value instanceof Node ? value : text(value))
 			]);
 		};
+		var proxy = s.running ? _('Running') : _('Stopped');
+		var version = s.running && s.proxy && s.proxy.status.filter(function(kv) { return kv.key === 'Version'; })[0];
+		if (version)
+			proxy = _('Running, version %s').format(version.value);
 		var rows = [
-			row(_('Proxy'), s.running ? _('Running') : _('Stopped')),
+			row(_('Proxy'), proxy),
 			row(_('Start at boot'), s.enabled ? _('Yes') : _('No'))
-		];
+		].concat(this.renderProxy(s, row));
 		// The kernel backend does without it, so a stopped one is only news on the bluez backend.
 		if (s.bluetoothd || uci.get('btproxy', 'main', 'backend') === 'bluez')
 			rows.push(row(_('Bluetooth daemon'), s.bluetoothd ? _('Running') : _('Stopped')));
@@ -148,7 +177,7 @@ return view.extend({
 	renderKey: function(s) {
 		var file = uci.get('btproxy', 'main', 'encryption_key_file');
 		if (file && file !== KEY_FILE)
-			return E('p', _('The key file is set to %s, which this page does not manage.').format(file));
+			return E('p', text(_('The key file is set to %s, which this page does not manage.').format(file)));
 
 		var generate = _('Generate key');
 		var buttons = s.keySet ? [
@@ -165,6 +194,23 @@ return view.extend({
 			E('p', s.keySet ? _('Encryption is on: a key is set.') : _('Encryption is off: anyone on the network can use the proxy.')),
 			E('p', {}, buttons)
 		];
+	},
+
+	// The proxy's own figures, while it runs. The router's clock may differ from the browser's, so the status is
+	// stale when its time stops changing, not when it is old.
+	renderProxy: function(s, row) {
+		if (!s.running || !s.proxy)
+			return [];
+		var now = Date.now();
+		if (!this.seen || this.seen.updated !== s.proxy.updated)
+			this.seen = { updated: s.proxy.updated, at: now };
+		if (now - this.seen.at > STATUS_STALE)
+			return [row(_('Status'), _('Not updating: the proxy may be hung. Restart it.'))];
+		return s.proxy.status.filter(function(kv) {
+			return kv.key !== 'Version' && kv.key !== 'Process';
+		}).map(function(kv) {
+			return row(kv.key, kv.value);
+		});
 	},
 
 	refresh: function() {
@@ -207,6 +253,20 @@ return view.extend({
 		o.value('', _('Automatic'));
 		o.value('kernel', _('Kernel'));
 		o.value('bluez', _('BlueZ'));
+		o.rmempty = true;
+
+		o = s.option(form.Value, 'avoid_wifi', _('Avoid Wi-Fi channels'),
+			_('Keeps Bluetooth connections off the channels the router\'s 2.4 GHz Wi-Fi uses. Automatic reads the channel when the service starts, and again when the wireless settings are applied. Or a channel such as 6, or centre/width in MHz such as 2447/40.'));
+		o.value('', _('Off'));
+		o.value('auto', _('Automatic'));
+		o.rmempty = true;
+
+		o = s.option(form.Flag, 'encryption_provision', _('Let Home Assistant set the key'),
+			_('Home Assistant then sets a key in /etc/btproxy.key when it connects, and the proxy restarts with encryption. Until then anyone on the network could set one first.'));
+		o.rmempty = true;
+
+		o = s.option(form.Value, 'metrics', _('Metrics address'),
+			_('Serves Prometheus metrics at /metrics on this address, such as :9101. No password: keep it on a trusted network. Empty turns it off.'));
 		o.rmempty = true;
 
 		o = s.option(form.Value, 'bluetoothd_restart', _('Bluetooth restart command'),
