@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,40 @@ func TestKeyStoreFile(t *testing.T) {
 	}
 	if err := s.save(nil); err != nil {
 		t.Fatalf("clearing again: %v", err)
+	}
+}
+
+// The settings and key files are replaced whole and readable by their owner only, with no temporary file left.
+// Whether the syncs keep them through a power cut cannot be tested here.
+func TestWritePrivate(t *testing.T) {
+	dir := t.TempDir()
+	config, key := filepath.Join(dir, "config.json"), filepath.Join(dir, "key")
+	raw := bytes.Repeat([]byte{4}, 32)
+	for range 2 { // the second write replaces the first
+		if err := saveConfig(config, map[string]string{"name": "btproxy-x"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeKeyFile(key, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if m, err := loadConfig(config); err != nil || m["name"] != "btproxy-x" {
+		t.Fatalf("settings %v, %v", m, err)
+	}
+	if b, err := os.ReadFile(key); err != nil || string(b) != base64.StdEncoding.EncodeToString(raw)+"\n" {
+		t.Fatalf("key file %q, %v", b, err)
+	}
+	for _, path := range []string{config, key} {
+		fi, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, want 0600", path, fi.Mode().Perm())
+		}
+		if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+			t.Errorf("%s.tmp left behind: %v", path, err)
+		}
 	}
 }
 
