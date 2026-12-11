@@ -88,7 +88,7 @@ type noiseClient struct {
 func startNoiseServer(t *testing.T, key []byte, opts ...serverOption) net.Conn {
 	t.Helper()
 	cfg := Config{Name: "test", MAC: "AA:BB:CC:00:11:22", EncryptionKey: key}
-	c := startServer(t, testAdapter{}, append([]serverOption{withConfig(cfg)}, opts...)...).c
+	c := dialServer(t, testAdapter{}, append([]serverOption{withConfig(cfg)}, opts...)...).c
 	c.SetDeadline(time.Now().Add(5 * time.Second))
 	return c
 }

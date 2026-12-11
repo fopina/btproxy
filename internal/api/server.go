@@ -406,9 +406,14 @@ func (s *Server) fanOut(f func(*client)) {
 	s.eachClient(f)
 }
 
-// broadcast sends a Bluetooth connection message to every client. Home Assistant is normally the only one.
+// broadcast sends a Bluetooth connection message to every client that has set up (see client.setUp). Home
+// Assistant is normally the only one.
 func (s *Server) broadcast(typ uint32, payload []byte) {
-	s.fanOut(func(c *client) { c.send(typ, payload) })
+	s.fanOut(func(c *client) {
+		if c.setUp() {
+			c.send(typ, payload)
+		}
+	})
 }
 
 func (s *Server) connectionsFree() []byte {

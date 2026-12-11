@@ -120,8 +120,16 @@ func newTestServer(t *testing.T, a ble.Adapter, opts ...serverOption) (*Server, 
 	return s, l.Addr().String()
 }
 
-// startServer starts a server on adapter a and connects a plaintext client to it.
+// startServer starts a server on adapter a and connects a plaintext client to it that has sent Hello.
 func startServer(t *testing.T, a ble.Adapter, opts ...serverOption) *testClient {
+	t.Helper()
+	tc := dialServer(t, a, opts...)
+	tc.send(msgHelloRequest, nil)
+	return tc
+}
+
+// dialServer starts a server on adapter a and connects a client to it that has sent nothing.
+func dialServer(t *testing.T, a ble.Adapter, opts ...serverOption) *testClient {
 	t.Helper()
 	s, addr := newTestServer(t, a, opts...)
 	c, err := net.Dial("tcp", addr)
@@ -419,7 +427,7 @@ func (svcConn) Services() ([]ble.Service, error) {
 // TestHelloVersionKept sends a second Hello with an older API version: it is answered, as ESPHome answers
 // it, but the version from the first one stays, so the GATT worker never sees it change.
 func TestHelloVersionKept(t *testing.T) {
-	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) {
+	tc := dialServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) {
 		return svcConn{&testConn{}}, nil
 	}})
 	hello := func(minor uint64) {
@@ -515,4 +523,26 @@ func TestBTMAC(t *testing.T) {
 			t.Errorf("BTMAC %#x: capabilities report %q, want %q", tt.btMAC, got, tt.want)
 		}
 	}
+}
+
+// A client gets Bluetooth messages sent to the clients only once it has sent Hello, as with ESPHome. Before
+// Hello it may only ping; anything else closes it.
+func TestBeforeHello(t *testing.T) {
+	tc := dialServer(t, testAdapter{})
+	waitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })
+	tc.s.broadcast(msgBTGATTNotifyDataResponse, encAddrHandleData(testAddr, 1, []byte{1}))
+	tc.send(msgPingRequest, nil)
+	tc.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if f, err := ReadFrame(tc.r); err != nil || f.Type != msgPingResponse {
+		t.Fatalf("got message %d, %v; want PingResponse", f.Type, err)
+	}
+	tc.send(msgDeviceInfoRequest, nil)
+	if f, err := ReadFrame(tc.r); err == nil {
+		t.Fatalf("got message %d, want the connection closed", f.Type)
+	}
+
+	tc = startServer(t, testAdapter{})
+	tc.expect(msgHelloResponse)
+	tc.s.broadcast(msgBTGATTNotifyDataResponse, encAddrHandleData(testAddr, 1, []byte{1}))
+	tc.expect(msgBTGATTNotifyDataResponse)
 }
