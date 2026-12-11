@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,6 +66,8 @@ func TestValidateSettings(t *testing.T) {
 		{"raw-adverts", "sometimes"},
 		{"usb-reset", "yes please"},
 		{"adapter", "hci0,hci0"},
+		{"bond-dir", "btproxy"},
+		{"bond-dir", ""},
 	} {
 		v := goodSettings()
 		v[c.key] = c.value
@@ -315,6 +318,43 @@ func TestSettingsPage(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no restart after saving")
+	}
+}
+
+// TestSettingsPageReadOnly checks that the page cannot change the settings it shows read-only, even when a form
+// sends them: -bluetoothd-restart runs a shell command, and -bond-dir has the proxy create a directory and write
+// keys there, as root on Linux.
+func TestSettingsPageReadOnly(t *testing.T) {
+	var readOnly []string
+	for _, s := range settingsTable() {
+		if s.readOnly != "" {
+			readOnly = append(readOnly, s.name)
+		}
+	}
+	if !slices.Equal(readOnly, []string{"bluetoothd-restart", "bond-dir"}) {
+		t.Fatalf("read-only settings %v", readOnly)
+	}
+	cfg := writeSettings(t, `{"friendly-name": "Before"}`)
+	a, err := newTestApp(t, "-config", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range a.table {
+		if s.readOnly != "" && a.field(s).Locked == "" {
+			t.Errorf("%s is not locked on the page", s.name)
+		}
+	}
+	errs, changed, err := settingsPage{a}.Save(map[string]string{"friendly-name": "After", "bond-dir": "/etc/cron.d",
+		"bluetoothd-restart": "touch /tmp/x"})
+	if err != nil || len(errs) != 0 || !changed {
+		t.Fatalf("save: %v %v %v", errs, changed, err)
+	}
+	saved, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := parseConfig(saved); err != nil || m["friendly-name"] != "After" || len(m) != 1 {
+		t.Fatalf("settings file %s: %v", saved, err)
 	}
 }
 

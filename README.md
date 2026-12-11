@@ -478,9 +478,9 @@ read or parsed stops the proxy, since it may hold the encryption key.
 
 `-ui ADDRESS` (such as `:8080`) serves the status (clients, connections, advertisement rate, scanner state, last
 warning or error) and a form for the settings relevant to the backend. Settings given on the command line show
-as locked; `-bluetoothd-restart` is never editable there. Saving validates, writes only non-default values and,
-if anything changed, restarts the proxy (Linux: `exec` with the same PID, invisible to procd or systemd;
-Windows: a new process).
+as locked; `-bluetoothd-restart` and `-bond-dir` are never editable there. Saving validates, writes only
+non-default values and, if anything changed, restarts the proxy (Linux: `exec` with the same PID, invisible to
+procd or systemd; Windows: a new process).
 
 - A password is required, or btproxy refuses to start: `-ui-password-file` (preferred), `$BTPROXY_UI_PASSWORD`
   or `-ui-password`. HTTP Basic, any user name, one-second delay after a wrong one. On Windows, a page on a
@@ -1021,7 +1021,8 @@ way, though that has not been tested here. All of this is Just Works pairing:
 - A device that insists on a passkey or numeric comparison does not pair.
 
 The kernel backend pairs as NoInputNoOutput, confirms Just Works pairing itself, and keeps keys readable by its user
-only, in `-bond-dir`, in `bonds-<adapter address>.json`. It keeps them per adapter address, as BlueZ does.
+only, in `-bond-dir` (an absolute path, set in the settings file or on the command line), in
+`bonds-<adapter address>.json`. It keeps them per adapter address, as BlueZ does.
 
 On BlueZ the proxy registers a NoInputNoOutput agent and asks to be the default. It confirms Just Works pairing
 and service authorization only for devices connected through it and refuses PIN and passkey entry. If another

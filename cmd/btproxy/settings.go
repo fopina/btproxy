@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -42,7 +43,7 @@ type setting struct {
 	kind        ui.Kind // Select or Secret; Bool and Number follow def
 	options     []string
 	backend     string               // shown only with these comma-separated backends; "" for all
-	readOnly    bool                 // shown, but changed only in the settings file or on the command line
+	readOnly    string               // why the page shows it locked: only the settings file or the command line change it
 	check       func(v string) error // validation on the page beyond what the type needs
 
 	// README's flag table.
@@ -152,7 +153,7 @@ func settingsTable() []setting {
 			docDefault: "`3m`"},
 		{name: "bluetoothd-restart", def: "",
 			usage:   "shell command that restarts bluetoothd when scanning keeps stalling or it stops answering",
-			section: "Linux", label: "bluetoothd restart command", backend: "bluez", readOnly: true,
+			section: "Linux", label: "bluetoothd restart command", backend: "bluez", readOnly: "Runs a shell command",
 			doc: "command run when `bluetoothd` hangs, such as `\"/etc/init.d/bluetoothd restart\"` or `\"systemctl restart bluetooth\"`"},
 		{name: "usb-reset", def: false, usage: "reset the adapter's USB device when nothing else brings scanning back",
 			section: "Linux", label: "Reset the USB device when nothing else brings scanning back", backend: "bluez,kernel",
@@ -163,9 +164,9 @@ func settingsTable() []setting {
 			help: "Wi-Fi next to the adapter: a channel such as 6, or centre/width in MHz such as 2447/40. Empty: none.",
 			doc:  "keep connections off the BLE channels these Wi-Fi channels overlap; see [Wi-Fi next to the adapter](#wi-fi-next-to-the-adapter)"},
 		{name: "bond-dir", def: "/etc/btproxy", usage: "directory for the keys of bonded devices",
-			section: "Linux", label: "Directory for bonded devices' keys", backend: "kernel",
-			help: "Bonds already in the old directory stay there, so devices may need pairing again.",
-			doc:  "keys of bonded devices"},
+			section: "Linux", label: "Directory for bonded devices' keys", backend: "kernel", check: checkBondDir,
+			help:     "Bonds already in the old directory stay there, so devices may need pairing again.",
+			readOnly: "The proxy creates this directory and writes to it", doc: "keys of bonded devices"},
 		{name: "config", def: defaultConfig,
 			usage: "settings file (flat JSON of flag values); flags on the command line override it, the settings page saves it",
 			doc:   "settings file", docDefault: "Windows: `%LOCALAPPDATA%\\btproxy\\config.json`"},
@@ -284,6 +285,15 @@ func checkMAC(v string) error {
 	}
 	if hw, err := net.ParseMAC(v); err != nil || len(hw) != 6 {
 		return errors.New("not a MAC such as AA:BB:CC:DD:EE:FF")
+	}
+	return nil
+}
+
+// checkBondDir refuses a relative -bond-dir, which would follow the working directory. The kernel backend, the
+// one that uses it, is Linux only, so the path is a slash-separated one on every OS.
+func checkBondDir(v string) error {
+	if !path.IsAbs(v) {
+		return errors.New("not an absolute path")
 	}
 	return nil
 }
@@ -806,8 +816,8 @@ func (a *app) field(s setting) ui.Field {
 		f.Locked = "Set on the command line (-" + s.name + "); remove the flag to change it here."
 	case s.name == "encryption-key" && a.keyElsewhere():
 		f.Locked = "Set by -encryption-key-file or $BTPROXY_ENCRYPTION_KEY."
-	case s.readOnly:
-		f.Locked = "Runs a shell command, so it is changed in the settings file or on the command line only."
+	case s.readOnly != "":
+		f.Locked = s.readOnly + ", so it is changed in the settings file or on the command line only."
 	}
 	if s.name == "mac" {
 		a.mu.Lock()
@@ -860,7 +870,7 @@ func (p settingsPage) Save(values map[string]string) (map[string]string, bool, e
 	maps.Copy(cfg, a.config)
 	for k, v := range values {
 		s, ok := pageSetting(a.table, k)
-		if !ok || s.readOnly {
+		if !ok || s.readOnly != "" {
 			continue
 		}
 		if k == "encryption-key" && v == a.flagValue(k) {
