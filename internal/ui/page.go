@@ -83,8 +83,7 @@ type Server struct {
 	csrf string // embedded in the form; a POST must carry it
 }
 
-// New returns the page for app. Without a password or token the page is open to anyone who can reach it,
-// which main allows on loopback addresses only.
+// New returns the page for app. Without a password or token it refuses every request.
 func New(app App, opt Options) *Server {
 	if opt.Log == nil {
 		opt.Log = logx.Discard()
@@ -173,7 +172,7 @@ func (s *Server) authorize(r *Request) *Response {
 		}
 		return text(403, "open the settings from the btproxy tray icon")
 	}
-	return nil
+	return text(403, "the settings page has no password")
 }
 
 func basicAuth(h string) (user, pass string, ok bool) {
