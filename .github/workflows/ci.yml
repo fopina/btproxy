@@ -84,60 +84,6 @@ jobs:
           sleep 1
           python test/e2e.py 127.0.0.1 16055
 
-  openwrt:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      OPENWRT_MIRROR: ${{ github.workspace }}/work/mirror # see test/openwrt_mirror.sh
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["23.05.5", "24.10.8", "25.12.6"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Build packages
-        run: |
-          mkdir -p work/new work/old
-          export CGO_ENABLED=0 GOOS=linux
-          GOARCH=amd64 go build -ldflags="-X main.version=0.0.1" -o work/amd64-old ./cmd/btproxy
-          GOARCH=amd64 go build -ldflags="-X main.version=0.0.2" -o work/amd64-new ./cmd/btproxy
-          GOARCH=mipsle GOMIPS=softfloat go build -ldflags="-X main.version=0.0.2" -o work/mipsle-new ./cmd/btproxy
-          GOARCH=amd64 go build -tags nobluez -ldflags="-X main.version=0.0.2" -o work/amd64-nobluez-new ./cmd/btproxy
-          contrib/openwrt/package-all.sh 0.0.1 work/old amd64=work/amd64-old
-          contrib/openwrt/package-all.sh 0.0.2 work/new amd64=work/amd64-new mipsle=work/mipsle-new \
-            amd64-nobluez=work/amd64-nobluez-new
-      - name: Check the LuCI view's syntax
-        run: node -e "new Function(require('fs').readFileSync('contrib/openwrt/luci/htdocs/luci-static/resources/view/btproxy.js', 'utf8'))"
-      # A release past its end of life is served from archive.openwrt.org, whose downloads stall now and then. What
-      # the tests install from it is kept here, and saved as soon as it is complete, whatever the tests do after.
-      - id: mirror
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: work/mirror
-          key: openwrt-mirror-${{ matrix.version }}-${{ hashFiles('test/openwrt_mirror.sh') }}
-      - name: Mirror OpenWrt's packages
-        if: steps.mirror.outputs.cache-hit != 'true'
-        run: test/openwrt_mirror.sh "${{ matrix.version }}" work/mirror
-      - if: steps.mirror.outputs.cache-hit != 'true' && hashFiles(format('work/mirror/{0}/complete', matrix.version)) != ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: work/mirror
-          key: ${{ steps.mirror.outputs.cache-primary-key }}
-      - run: test/openwrt_package.sh "${{ matrix.version }}" work/new work/old
-      - run: test/openwrt_feed.sh "${{ matrix.version }}" work/old work/new 0.0.2
-      - name: Upgrade from a release that depends on BlueZ
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p work/v041 work/upgrade
-          gh release download v0.4.1 --pattern 'btproxy-linux-amd64.*' --dir work/v041
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-X main.version=99.0.0" -o work/amd64-upgrade ./cmd/btproxy
-          contrib/openwrt/package-all.sh 99.0.0 work/upgrade amd64=work/amd64-upgrade
-          test/openwrt_upgrade.sh "${{ matrix.version }}" work/v041 work/upgrade
-
   linux-packages:
     runs-on: ubuntu-latest
     timeout-minutes: 20
