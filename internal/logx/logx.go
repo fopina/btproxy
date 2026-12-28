@@ -8,6 +8,7 @@ import (
 	"encoding"
 	"fmt"
 	"io"
+	"reflect"
 	"runtime"
 	"strconv"
 	"sync"
@@ -197,6 +198,11 @@ func appendValue(b []byte, v any) []byte {
 		return v.AppendFormat(b, "2006-01-02T15:04:05.000Z07:00")
 	case []byte:
 		return strconv.AppendQuote(b, string(v))
+	}
+	if nilPointer(v) {
+		return append(b, "<nil>"...)
+	}
+	switch v := v.(type) {
 	case encoding.TextMarshaler:
 		t, err := marshalText(v)
 		if err != nil {
@@ -211,8 +217,16 @@ func appendValue(b []byte, v any) []byte {
 	return appendString(b, fmt.Sprintf("%+v", v))
 }
 
-// callString calls an Error or String method, falling back to fmt, which prints "<nil>" for a nil pointer whose
-// method panics.
+// nilPointer tells whether v is a nil pointer. Its Error, String or MarshalText method is then not called, and
+// it prints as <nil>, as fmt prints one whose method panics. Calling it would mostly fault on the nil
+// dereference, and on Windows, recovering from that fault can write below the goroutine stack on CPUs with AMX
+// (golang/go#81238).
+func nilPointer(v any) bool {
+	r := reflect.ValueOf(v)
+	return r.Kind() == reflect.Pointer && r.IsNil()
+}
+
+// callString calls an Error or String method, falling back to fmt if it panics.
 func callString(v any, f func() string) (s string) {
 	defer func() {
 		if recover() != nil {

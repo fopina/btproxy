@@ -101,6 +101,32 @@ func TestValues(t *testing.T) {
 	}
 }
 
+// nilSafe's methods do not fault on a nil receiver, so they tell whether logx called them.
+type nilSafe struct{}
+
+func (*nilSafe) Error() string                { return "called" }
+func (*nilSafe) String() string               { return "called" }
+func (*nilSafe) MarshalText() ([]byte, error) { return []byte("called"), nil }
+
+type nilSafeStringer struct{}
+
+func (*nilSafeStringer) String() string { return "called" }
+
+type nilSafeErr struct{}
+
+func (*nilSafeErr) Error() string { return "called" }
+
+// A nil pointer prints as <nil> without its method being called: on Windows, recovering from the fault of a
+// method that dereferences it can corrupt the goroutine stack on some CPUs (golang/go#81238).
+func TestNilPointerMethodsNotCalled(t *testing.T) {
+	var buf bytes.Buffer
+	l := New(&buf, LevelInfo, nil)
+	l.Info("m", "tm", (*nilSafe)(nil), "err", (*nilSafeErr)(nil), "st", (*nilSafeStringer)(nil))
+	if got, want := strip(t, &buf), "level=INFO msg=m tm=<nil> err=<nil> st=<nil>"; len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestWith(t *testing.T) {
 	var buf bytes.Buffer
 	root := New(&buf, LevelInfo, nil)
