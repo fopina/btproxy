@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 )
 
 // paramsAdapter is a testAdapter that can change connection parameters; it records what it was asked.
@@ -147,7 +148,7 @@ func TestHoldConnParamsOnConnect(t *testing.T) {
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
 		t.Fatalf("not connected: %+v", r)
 	}
-	waitFor(t, "the hold", func() bool { n, _ := h.counts(); return n == 1 })
+	bletest.WaitFor(t, "the hold", func() bool { n, _ := h.counts(); return n == 1 })
 	if n, set := h.counts(); n != 1 || set != 0 || h.held[0] != held75 {
 		t.Errorf("held %+v, set %d", h.held, set)
 	}
@@ -158,7 +159,7 @@ func TestHoldConnParamsOnConnect(t *testing.T) {
 	s := newParamsAdapter(nil)
 	tc = startServer(t, s, withConfig(cfg))
 	tc.connect()
-	waitFor(t, "the request", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.got) == 1 })
+	bletest.WaitFor(t, "the request", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.got) == 1 })
 	if s.got[0] != held75 {
 		t.Errorf("set %+v", s.got)
 	}

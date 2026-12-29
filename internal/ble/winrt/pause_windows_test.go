@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
@@ -83,13 +84,7 @@ func waitState(t *testing.T, a *Adapter, want ble.ScanState) {
 // waitClosed waits for the watcher to be closed, which happens on the side.
 func waitClosed(t *testing.T, w *fakeWatcher) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for !w.closed.Load() {
-		if time.Now().After(deadline) {
-			t.Fatal("watcher not closed")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	bletest.WaitFor(t, "the watcher to be closed", w.closed.Load)
 }
 
 // Stopping the watcher must not wait for it to close, on any path: the API server stops the scan holding the
@@ -259,13 +254,7 @@ func TestScanWhilePaused(t *testing.T) {
 func TestDeadWatcherRestarts(t *testing.T) {
 	a, r := newTestAdapter(t, true, testTimings)
 	r.watchers()[0].dead.Store(true) // aborted without a Stopped event
-	deadline := time.Now().Add(2 * time.Second)
-	for len(r.watchers()) < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("aborted watcher not replaced")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	bletest.WaitFor(t, "the aborted watcher to be replaced", func() bool { return len(r.watchers()) >= 2 })
 	waitState(t, a, ble.ScanRunning)
 	waitClosed(t, r.watchers()[0]) // the aborted one
 }

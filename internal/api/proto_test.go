@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -488,5 +489,5 @@ func TestProtoDecoders(t *testing.T) {
 	}
 	c.buttonCommand(Frame{Type: msgButtonCommandRequest, Payload: sc.encode(t, "ButtonCommandRequest",
 		map[string]any{"key": uint64(entityKey("restart_proxy"))})})
-	waitFor(t, "the restart button", func() bool { return len(restarted) == 1 })
+	bletest.WaitFor(t, "the restart button", func() bool { return len(restarted) == 1 })
 }

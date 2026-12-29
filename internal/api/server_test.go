@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
@@ -567,7 +568,7 @@ func TestBTMAC(t *testing.T) {
 // Hello it may only ping; anything else closes it.
 func TestBeforeHello(t *testing.T) {
 	tc := dialServer(t, testAdapter{})
-	waitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })
+	bletest.WaitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })
 	tc.s.broadcast(msgBTGATTNotifyDataResponse, encAddrHandleData(testAddr, 1, []byte{1}))
 	tc.send(msgPingRequest, nil)
 	tc.c.SetReadDeadline(time.Now().Add(5 * time.Second))

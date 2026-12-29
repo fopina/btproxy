@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 )
 
 // keyRecorder stands in for the proxy's key store.
@@ -226,7 +228,7 @@ func TestKeyFixed(t *testing.T) {
 func TestProvisionHandshakeNotBroadcastTo(t *testing.T) {
 	rec := &keyRecorder{}
 	tc := dialServer(t, testAdapter{}, withConfig(Config{Name: "test", SetKey: rec.set}))
-	waitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })
+	bletest.WaitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })
 	tc.s.broadcast(msgBTGATTNotifyDataResponse, encAddrHandleData(testAddr, 1, []byte{1}))
 	tc.c.SetDeadline(time.Now().Add(5 * time.Second))
 	nc, _, _ := noiseHandshakeAsClient(t, tc.c, zeroKey[:])

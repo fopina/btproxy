@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
@@ -25,7 +26,7 @@ func TestClientLimit(t *testing.T) {
 	for range maxClients - 1 {
 		hello(t, l.dial(t))
 	}
-	waitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
+	bletest.WaitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
 
 	over := l.dial(t)
 	over.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -33,9 +34,9 @@ func TestClientLimit(t *testing.T) {
 		t.Fatalf("over the limit: want the connection closed, got %v", err)
 	}
 	first.Close()
-	waitFor(t, "a free slot", func() bool { return clientCount(s) == maxClients-1 })
+	bletest.WaitFor(t, "a free slot", func() bool { return clientCount(s) == maxClients-1 })
 	l.dial(t)
-	waitFor(t, "the slot used again", func() bool { return clientCount(s) == maxClients })
+	bletest.WaitFor(t, "the slot used again", func() bool { return clientCount(s) == maxClients })
 }
 
 // hello sends a HelloRequest and waits for the answer, so the client has set up.
@@ -72,7 +73,7 @@ func TestClientLimitPerHost(t *testing.T) {
 		set = append(set, hello(t, l.dial(t)))
 	}
 	silent := l.dial(t)
-	waitFor(t, "the host's slots", func() bool { return clientCount(s) == maxClientsPerHost })
+	bletest.WaitFor(t, "the host's slots", func() bool { return clientCount(s) == maxClientsPerHost })
 
 	hello(t, l.dial(t))
 	if !closed(silent) {
@@ -82,7 +83,7 @@ func TestClientLimitPerHost(t *testing.T) {
 	if !closed(set[0]) {
 		t.Fatal("over the per-host limit with all set up: want the oldest client dropped")
 	}
-	waitFor(t, "the host's slots", func() bool { return clientCount(s) == maxClientsPerHost })
+	bletest.WaitFor(t, "the host's slots", func() bool { return clientCount(s) == maxClientsPerHost })
 }
 
 // With every slot taken, a new client takes the place of the oldest one that has not set up, and is refused
@@ -102,14 +103,14 @@ func TestClientLimitEvictsUnproved(t *testing.T) {
 			silent = append(silent, c)
 		}
 	}
-	waitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
+	bletest.WaitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
 	for i := range silent {
 		hello(t, l.dial(t)) // takes a silent client's place
 		if !closed(silent[i]) {
 			t.Fatalf("silent client %d: want it dropped for the new one", i)
 		}
 	}
-	waitFor(t, "the slots full of set-up clients", func() bool { return clientCount(s) == maxClients })
+	bletest.WaitFor(t, "the slots full of set-up clients", func() bool { return clientCount(s) == maxClients })
 	if !closed(l.dial(t)) {
 		t.Fatal("all clients set up: want the new connection closed")
 	}
@@ -197,7 +198,7 @@ func TestWorkerLimit(t *testing.T) {
 		t.Fatal("accepted over the limit")
 	}
 	close(release)
-	waitFor(t, "workers to finish", func() bool { return c.workers.Load() == 0 })
+	bletest.WaitFor(t, "workers to finish", func() bool { return c.workers.Load() == 0 })
 	if !c.spawn(func() {}) {
 		t.Fatal("refused after the workers finished")
 	}
@@ -239,5 +240,5 @@ func TestUnprovedFailuresWarnOnce(t *testing.T) {
 	if !closed(c) {
 		t.Fatal("bad message after Hello: want the client closed")
 	}
-	waitFor(t, "a warning for the client that set up", func() bool { return warnings(&logs) == 2 })
+	bletest.WaitFor(t, "a warning for the client that set up", func() bool { return warnings(&logs) == 2 })
 }
