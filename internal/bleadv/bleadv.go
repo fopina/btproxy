@@ -418,9 +418,8 @@ func (t *Transmitter) Allow(a ble.Advert) bool {
 	if window <= 0 {
 		window = t.cfg.IgnoreFor
 	}
-	covered := t.dupe.has(a.Data, now)
-	t.dupe.add(a.Data, now.Add(window), now) // an entry already covering it takes the later deadline
-	return !covered
+	// An entry already covering the payload takes the later deadline.
+	return !t.dupe.see(a.Data, now.Add(window), now)
 }
 
 // Pending reports how many bursts are waiting, for the status file and the tests.
