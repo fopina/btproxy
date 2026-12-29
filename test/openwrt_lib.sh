@@ -103,6 +103,18 @@ run() {
 	return $run_rc
 }
 
+# Runs a command in the router every half second until it succeeds, for up to the number of seconds given first, in
+# place of a fixed sleep before checking what a service does. Returns 1 if the command never succeeded; callers that
+# check the outcome themselves next ignore that.
+wait_until() {
+	wait_tries=$(($1 * 2))
+	until run "$2" >/dev/null 2>&1; do
+		wait_tries=$((wait_tries - 1))
+		[ "$wait_tries" -gt 0 ] || return 1
+		sleep 0.5
+	done
+}
+
 # Says, after a timeout, whether the container still answers at all and what runs in it: the upgrade test has hung
 # in logread after the package upgrade on CI, with nothing to tell a stuck docker exec from a stuck logd.
 diagnose() {

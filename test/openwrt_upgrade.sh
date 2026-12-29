@@ -26,8 +26,8 @@ start_router() {
 	pkg_install "/pkg/old/btproxy-linux-amd64.$ext" >/dev/null 2>&1 || fail "installing the older package"
 	run '/etc/init.d/btproxy stop'
 	prog=$(run 'command -v bluetoothd')
-	run "printf '#!/bin/sh\nwhile :; do sleep 60; done\n' > $prog; chmod 755 $prog; /etc/init.d/bluetoothd start; sleep 2"
-	run 'pidof bluetoothd >/dev/null' || fail "the stand-in bluetoothd is not running"
+	run "printf '#!/bin/sh\nwhile :; do sleep 60; done\n' > $prog; chmod 755 $prog; /etc/init.d/bluetoothd start"
+	wait_until 10 'pidof bluetoothd' || fail "the stand-in bluetoothd is not running"
 	run 'mkdir -p /var/lib/bluetooth/test; echo bond > /var/lib/bluetooth/test/info'
 	run '/etc/init.d/btproxy start'
 }
@@ -35,7 +35,7 @@ start_router() {
 # The older release logs no choice of backend, so the first such line is the new build's first start. Later ones say
 # nothing here: without D-Bus the bluez backend exits and procd starts it again, which hides a wrong first choice.
 first_choice() {
-	sleep 3
+	wait_until 30 'logread | grep -aq "backend chosen"' || true
 	run 'logread | grep -a "backend chosen" | head -1'
 }
 
