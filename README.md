@@ -544,6 +544,9 @@ scrape_configs:
 
 ## Windows
 
+<!-- Old links to these sections land here. -->
+<a name="installing"></a><a name="windows-service"></a><a name="scheduled-task"></a>
+
 Windows 11 and Windows 10 2004+, pure Go over WinRT, with the default adapter, which must support LE and the
 central role. btproxy installs itself for the user without administrator rights, shows a tray icon, starts with
 Windows, logs to a file, and can run as a Windows service that the tray controls and updates, or from a scheduled
