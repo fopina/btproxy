@@ -285,8 +285,21 @@ var (
 
 // FormatMAC renders 0xAABBCCDDEEFF as AA:BB:CC:DD:EE:FF.
 func FormatMAC(a uint64) string {
-	return fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
-		byte(a>>40), byte(a>>32), byte(a>>24), byte(a>>16), byte(a>>8), byte(a))
+	var b [17]byte
+	return string(AppendMAC(b[:0], a))
+}
+
+// AppendMAC appends a as FormatMAC renders it to dst, for the paths that run per advertisement.
+func AppendMAC(dst []byte, a uint64) []byte {
+	const digits = "0123456789ABCDEF"
+	for i := 40; i >= 0; i -= 8 {
+		v := byte(a >> i)
+		dst = append(dst, digits[v>>4], digits[v&0xf])
+		if i > 0 {
+			dst = append(dst, ':')
+		}
+	}
+	return dst
 }
 
 // ParseMAC is the inverse of FormatMAC; it accepts lower case too.

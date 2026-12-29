@@ -383,8 +383,13 @@ func (t *Transmitter) Setup(ignoreFor time.Duration, cids []uint16, macs []strin
 	for _, id := range cids {
 		t.rules.cids[id] = true
 	}
-	t.rules.macs = make(map[string]bool, len(macs))
-	for _, mac := range macs {
+	t.rules.macs = make(map[uint64]bool, len(macs))
+	for _, s := range macs {
+		mac, err := ble.ParseMAC(s)
+		if err != nil {
+			t.log().Debug("ignored address not understood", "mac", s) // it could not match an address heard
+			continue
+		}
 		t.rules.macs[mac] = true
 	}
 	t.dupe = dupe{}
@@ -404,11 +409,10 @@ func (t *Transmitter) Allow(a ble.Advert) bool {
 		return false
 	}
 	cid := uint16(a.Data[3])<<8 | uint16(a.Data[2]) // the company id every ble_adv payload carries
-	mac := ble.FormatMAC(a.Addr)
 
 	t.fmu.Lock()
 	defer t.fmu.Unlock()
-	if t.rules.cids[cid] || t.rules.macs[mac] {
+	if t.rules.cids[cid] || t.rules.macs[a.Addr] {
 		return false
 	}
 	now := t.now()
@@ -433,7 +437,7 @@ func (t *Transmitter) Pending() int {
 type rules struct {
 	ignoreFor time.Duration // zero until Setup, see Allow
 	cids      map[uint16]bool
-	macs      map[string]bool
+	macs      map[uint64]bool // parsed from setup_svc_v0's strings: comparing those took formatting each address
 }
 
 // advInterval converts an advertising interval to the controller's 0.625 ms units. The upper bound is exact:
