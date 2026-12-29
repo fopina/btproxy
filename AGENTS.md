@@ -43,7 +43,8 @@ GOOS=linux go vet -tags nobluez,nonoise ./...
 ```
 
 - `nobluez` leaves BlueZ and D-Bus out (kernel backend becomes the default); `nonoise` leaves out API encryption.
-- Linux-only code cannot run on a Windows host, but `GOOS=linux go vet` checks it.
+- Linux-only code cannot run on a Windows host, but `GOOS=linux go vet` checks it, and with WSL a test binary
+  from `GOOS=linux go test -c ./internal/ble/kernel` runs there (no `-race`: that needs cgo).
 - CI also runs the Windows tests and `test/e2e.py` against `aioesphomeapi`.
 
 ## Things to know
