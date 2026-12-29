@@ -49,6 +49,7 @@ type fakeBlueZ struct {
 	starts      int                      // StartDiscovery calls
 	stops       int                      // StopDiscovery calls
 	dupData     bool                     // DuplicateData of the last discovery filter
+	onFilter    func(dupData bool)       // called, without mu, when a client sets a discovery filter
 	wedge       chan struct{}            // while set, StartDiscovery waits for it to close, as a wedged bluetoothd does
 	hung        chan struct{}            // while set, property reads and writes wait for it to close too
 	onPowerOff  func()                   // called when a client powers the adapter off
@@ -266,7 +267,11 @@ func (a fakeAdapterIf) SetDiscoveryFilter(f map[string]dbus.Variant) *dbus.Error
 	a.f.mu.Lock()
 	a.f.dupData = f["DuplicateData"].Value() == true
 	a.f.rssi, _ = f["RSSI"].Value().(int16)
+	onFilter, dup := a.f.onFilter, a.f.dupData
 	a.f.mu.Unlock()
+	if onFilter != nil {
+		onFilter(dup)
+	}
 	return nil
 }
 
