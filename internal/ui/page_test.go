@@ -96,6 +96,7 @@ func post(t *testing.T, u string, form url.Values, edit func(*http.Request)) (*h
 var csrfRE = regexp.MustCompile(`name="csrf" value="([0-9a-f]+)"`)
 
 func TestBasicAuth(t *testing.T) {
+	t.Parallel()
 	_, _, base := newTestServer(t, Options{Password: "pw"})
 	if r, _ := get(t, base+"/", nil); r.StatusCode != 401 || !strings.Contains(r.Header.Get("WWW-Authenticate"), "Basic") {
 		t.Fatalf("no credentials: %d", r.StatusCode)
@@ -160,6 +161,7 @@ func TestWrongPasswordsKeepSlotsFree(t *testing.T) {
 
 // Guesses checked at the same moment must not all find a free place before the first is counted.
 func TestParallelGuessesAreCounted(t *testing.T) {
+	t.Parallel()
 	for range 200 {
 		s := New(nil, Options{Password: "pw"})
 		const guesses = 32
@@ -183,6 +185,7 @@ func TestParallelGuessesAreCounted(t *testing.T) {
 }
 
 func TestTokenLogin(t *testing.T) {
+	t.Parallel()
 	_, _, base := newTestServer(t, Options{Token: "abc123"})
 	if r, _ := get(t, base+"/", nil); r.StatusCode != 403 {
 		t.Fatalf("no cookie: %d", r.StatusCode)
@@ -209,6 +212,7 @@ func TestTokenLogin(t *testing.T) {
 
 // Without a password or token every request is refused.
 func TestNoAuth(t *testing.T) {
+	t.Parallel()
 	s := New(&fakeApp{}, Options{})
 	r := s.handle(&Request{Method: "GET", Path: "/", Header: map[string]string{"host": "127.0.0.1"}})
 	if r == nil || r.Status != 403 {
@@ -218,6 +222,7 @@ func TestNoAuth(t *testing.T) {
 
 // Without a password, only loopback host names are served (DNS rebinding).
 func TestHostCheck(t *testing.T) {
+	t.Parallel()
 	_, _, base := newTestServer(t, Options{Token: testToken})
 	for host, want := range map[string]int{"evil.example:80": 403, "localhost:1": 200, "[::1]:5": 200, "127.0.0.2": 200, "10.0.0.1:80": 403} {
 		if r, _ := get(t, base+"/status.json", func(q *http.Request) { q.Host = host }); r.StatusCode != want {
@@ -228,6 +233,7 @@ func TestHostCheck(t *testing.T) {
 
 // An empty secret field keeps the stored value, the checkbox removes it, and a failed save never shows it.
 func TestSaveSecret(t *testing.T) {
+	t.Parallel()
 	const stored = `a"b<c>`
 	_, app, base := newTestServer(t, Options{Token: testToken})
 	_, page := get(t, base+"/", nil)
@@ -269,6 +275,7 @@ func TestSaveSecret(t *testing.T) {
 }
 
 func TestSave(t *testing.T) {
+	t.Parallel()
 	_, app, base := newTestServer(t, Options{Token: testToken})
 	_, page := get(t, base+"/", nil)
 	if strings.Contains(page, `a&#34;b&lt;c&gt;`) || strings.Contains(page, `a"b<c>`) {
@@ -336,6 +343,7 @@ func TestSave(t *testing.T) {
 }
 
 func TestStatusJSON(t *testing.T) {
+	t.Parallel()
 	_, _, base := newTestServer(t, Options{Token: testToken})
 	r, body := get(t, base+"/status.json", nil)
 	var m map[string]string

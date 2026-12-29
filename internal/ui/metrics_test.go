@@ -25,6 +25,7 @@ func rawGet(t *testing.T, addr, method, path string) string {
 
 // Only GET /metrics answers, with Prometheus' text format; nothing asks for a password.
 func TestServeMetrics(t *testing.T) {
+	t.Parallel()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
