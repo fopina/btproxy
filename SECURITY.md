@@ -19,4 +19,4 @@ version only.
 - The Windows service runs as SYSTEM. The user who installed it may start and stop it, read its settings and
   log, and change its settings on the settings page, which the service opens for the tray with a token that user
   can read. None of the settings the page can change is a path or a command. Only administrators may change the
-  service's program, its flags and its settings file directly. See [Windows service](README.md#windows-service).
+  service's program, its flags and its settings file directly. See [Windows service](docs/windows.md#windows-service).
