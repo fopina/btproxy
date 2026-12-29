@@ -262,7 +262,7 @@ return view.extend({
 		o.rmempty = true;
 
 		o = s.option(form.Flag, 'encryption_provision', _('Let Home Assistant set the key'),
-			_('Home Assistant then sets a key in /etc/btproxy.key when it connects, and the proxy restarts with encryption. Until then anyone on the network could set one first.'));
+			_('Home Assistant then sets a key in the key file (/etc/btproxy.key by default) when it connects, and the proxy restarts with encryption. Until then anyone on the network could set one first.'));
 		o.rmempty = true;
 
 		o = s.option(form.Value, 'metrics', _('Metrics address'),

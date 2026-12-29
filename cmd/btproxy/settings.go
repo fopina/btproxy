@@ -106,7 +106,7 @@ func settingsTable() []setting {
 			doc:  "let Home Assistant set the key; see [Encryption](#encryption)"},
 		{name: "backend", def: defaultBackend,
 			usage: "Bluetooth backend: auto (kernel, or bluez while bluetoothd runs), kernel or bluez on Linux, winrt on Windows, or fake",
-			doc:   "`auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends)", docDefault: "`auto`, `winrt` on Windows"},
+			doc:   "`auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends)", docDefault: "`auto`, `winrt` on Windows, `kernel` in `nobluez` builds"},
 		{name: "connections", def: 3, usage: "maximum simultaneous peripheral connections",
 			section: "Bluetooth", label: "Connection slots", check: checkConnections, doc: "connection slots per adapter"},
 		{name: "scan-mode", def: "active",
@@ -215,12 +215,12 @@ func settingsTable() []setting {
 			goos:  "windows", doc: "also log to this file (Windows)"},
 		{name: "service", def: "",
 			usage: "install, update or uninstall: register btproxy as a Windows service with the other flags given, replace the service's copy with this executable, or remove it (elevated prompt)",
-			goos:  "windows", doc: "`install`, `update` or `uninstall` the Windows service, see [Windows service](#windows-service)"},
+			goos:  "windows", doc: "`install`, `update` or `uninstall` the Windows service, see [Windows service](docs/windows.md#windows-service)"},
 		{name: "service-user", def: "", usage: "with -service install: the user (SID) who may start and stop the service from the tray; default: who installs it",
 			goos: "windows", docWith: "service"},
 		{name: "setup", def: "",
 			usage: "install or uninstall: copy btproxy to the Programs folder for this user, with a Start menu shortcut, an entry in Installed apps and Start with Windows, or remove that",
-			goos:  "windows", doc: "`install` or `uninstall` btproxy for this user, see [Installing](#installing)"},
+			goos:  "windows", doc: "`install` or `uninstall` btproxy for this user, see [Installing](docs/windows.md#installing)"},
 	}
 }
 

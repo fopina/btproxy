@@ -9,9 +9,8 @@ instead; see [Backends](#backends).
 
 Not related to [conorpp/btproxy](https://github.com/conorpp/btproxy), a Bluetooth man-in-the-middle tool.
 
-Tested on an OpenWrt router (23.05 and 25.12, MT7620A, mipsle, 128 MB RAM, RTL8761B USB stick), a Raspberry Pi 3
-(built-in adapter, arm64) and Windows 11 (Intel adapter, tray and service), with Home Assistant 2026.11. The fake
-backend passes an end-to-end test with `aioesphomeapi`.
+Tested on an OpenWrt router, a Raspberry Pi 3 and Windows 11, with Home Assistant 2026.11: see
+[Tested hardware](#tested-hardware).
 
 ## Features
 
@@ -31,8 +30,8 @@ backend passes an end-to-end test with `aioesphomeapi`.
 - Linux: raw advertisements from the HCI monitor, [several adapters](#several-adapters) as separate devices or
   pooled into one, connections kept off the router's [Wi-Fi channel](#wi-fi-next-to-the-adapter), recovery from
   hangs and adapter loss.
-- Windows: installs itself, tray icon, Start with Windows, log file, [service](#windows-service) updated from the tray
-  ([Windows](#windows)).
+- Windows: installs itself, tray icon, Start with Windows, log file, [service](docs/windows.md#windows-service)
+  updated from the tray ([Windows](#windows)).
 - Packages: a signed OpenWrt feed with a LuCI page ([OpenWrt](#openwrt)), deb and rpm packages with signed apt and
   dnf repositories ([Debian, Ubuntu and Fedora](#debian-ubuntu-and-fedora)), and a [container image](#docker).
 
@@ -65,32 +64,48 @@ Shelly Gen2+, the Ruuvi Gateway and Theengs / OpenMQTTGateway relay advertisemen
 
 An ESP32 is the better proxy where you only have USB power: cheap, and its radio does BLE alone. btproxy fits
 where a Linux box or Windows PC with an adapter already sits in the right room. A USB stick next to a router's
-2.4 GHz radio can do badly: on the router above, many connects fail at the radio level (HCI reason 0x3e).
+2.4 GHz radio can do badly: on the [test router](#tested-hardware), many connects fail at the radio level (HCI reason 0x3e).
+
+## Tested hardware
+
+All with Home Assistant 2026.11. The fake backend passes an end-to-end test with `aioesphomeapi` ([Test](#test)).
+
+- OpenWrt router: MT7620A, mipsle, 128 MB RAM, RTL8761B USB stick, on OpenWrt 23.05 and then 25.12. The packages
+  are also tested in OpenWrt 23.05, 24.10 and 25.12 containers.
+- Raspberry Pi 3: built-in adapter, arm64 build.
+- Windows 11: Intel adapter, tray and service. Windows 10 2004+ is not tested.
+
+Kernel backend: run as root on the router and on the Pi 3's built-in adapter, with the shipped systemd unit on the
+Pi. Tried with Home Assistant and two devices (a Tion Breezer 4S and a PAX Calima): scanning, connecting, GATT
+reads, writes and notifications, bonds copied from BlueZ, and pairing, once, with the Breezer. Not tried: running
+without root, unpairing, connection parameter changes, several adapters, losing and regaining the adapter, and the
+recovery steps.
+
+Docker: tried on a Raspberry Pi 3's built-in adapter, with the command under [Docker](#docker) and the kernel
+backend, the host's bond folder mounted in place of the volume. It connected to two devices, one of them bonded. A
+user reports BlueZ from a container working on Ubuntu 26.04 with a passive sensor, including two containers on one
+adapter ([#110](https://github.com/yuzi-co/btproxy/issues/110)). Not tried yet: pairing a new device, and adapter
+recovery.
+
+Windows 11 (Intel), from the tray: scanning, mode changes, the scanning switch, connecting, discovery, reads,
+notification on/off, MTU 247, cache clearing, disconnect. Not yet tried against a device: writes, notification
+delivery, pairing, unpairing a bonded device, link loss, radio off and on. As a service: install and uninstall from
+the tray, scanning, connecting, reads and notifications from the service (session 0), and starting and stopping it
+as the user who installed it. Not yet tried there: pairing, connection parameters and sleep.
 
 ## FAQ
 
-### Can Home Assistant use a Bluetooth proxy without an ESP32?
-
-Yes. btproxy speaks the same ESPHome API, so Home Assistant treats it like an ESP32 proxy, with no ESPHome
-firmware or YAML involved. See [Compared with other proxies](#compared-with-other-proxies) for where an ESP32 is
-still the better choice.
-
-### Can a USB Bluetooth dongle on a router be a proxy?
-
-Yes, if the kernel has a driver for the dongle. The tested setup is an RTL8761B stick on OpenWrt 23.05; [Deploy](#deploy) lists
-the packages. Expect some failed connects with the stick next to the router's 2.4 GHz radio.
-
-### Does it run on a Windows PC?
-
-Yes, with no drivers or runtime to install beyond an LE adapter. Windows 11 is tested and Windows 10 2004+ is not.
-[Windows](#windows) lists what has not been tried against a real device yet.
-
-### Does it run on a Raspberry Pi?
-
-Yes. The releases include deb packages for Raspberry Pi OS (arm64 and armhf), see
-[Debian, Ubuntu and Fedora](#debian-ubuntu-and-fedora). It has run on a
-Raspberry Pi 3 with its built-in adapter, using the arm64 build and the kernel backend; [Backends](#backends) lists
-what that covers.
+- **Can Home Assistant use a Bluetooth proxy without an ESP32?** Yes. btproxy speaks the same ESPHome API, so Home
+  Assistant treats it like an ESP32 proxy, with no ESPHome firmware or YAML involved. An ESP32 is still the better
+  choice in some places: see [Compared with other proxies](#compared-with-other-proxies).
+- **Can a USB Bluetooth dongle on a router be a proxy?** Yes, if the kernel has a driver for the dongle: see
+  [OpenWrt](#openwrt) for the packages and [Tested hardware](#tested-hardware) for the tested stick. Expect some
+  failed connects with the stick next to the router's 2.4 GHz radio.
+- **Does it run on a Windows PC?** Yes, with no drivers or runtime to install beyond an LE adapter: see
+  [Windows](#windows).
+- **Does it run on a Raspberry Pi?** Yes. The releases include deb packages for Raspberry Pi OS (arm64 and armhf),
+  see [Debian, Ubuntu and Fedora](#debian-ubuntu-and-fedora), and a Pi 3 is among the
+  [tested hardware](#tested-hardware).
 
 ## Install
 
@@ -129,7 +144,6 @@ opkg install btproxy
 
 - Upgrade with `apk update && apk upgrade btproxy` or `opkg update && opkg upgrade btproxy`. The feed holds only
   the latest release, and also has `luci-app-btproxy`.
-- Tested on a 23.05 router, and in OpenWrt 23.05, 24.10 and 25.12 containers.
 - Adding the key trusts it for every package on the router, not only for btproxy, and OpenWrt has no way to revoke
   it. If you would rather not, install from a package file instead.
 
@@ -167,7 +181,8 @@ pins a file install to that file, or with `opkg upgrade btproxy`.
   errors", and leave the package's default as `/etc/config/btproxy-opkg`. That only means your settings were kept,
   and the copy can go.
 - Encryption: the LuCI page generates a key. Or put the key in `/etc/btproxy.key` (`chmod 600`), and the service
-  passes it when the file exists. OpenWrt's busybox has no `base64`, so generate that one elsewhere.
+  passes it when the file exists. OpenWrt's busybox has no `base64`, so generate that one elsewhere, as under
+  [Encryption](#encryption).
 - Settings page: set `ui` (such as `:8080`) and put a password in `/etc/btproxy.uipass` (`chmod 600`). With LuCI
   there is no need for it.
 - The kernel backend keeps bonds in `/etc/btproxy`, on flash. On BlueZ, `/var/lib/bluetooth` is on tmpfs: link it to
@@ -194,7 +209,7 @@ drives the adapter through the kernel, as the [kernel backend](#backends) does. 
 (mipsle: 4.1 MB instead of 5.0 MB). On flash, which is compressed, the package is about 0.3 MB smaller.
 
 It is not needed to do without BlueZ: `btproxy` does not depend on BlueZ either, and runs the kernel backend unless
-`bluetoothd` runs. Removing BlueZ is what frees most flash, about 3 MB (see Flash above).
+`bluetoothd` runs. Removing BlueZ is what frees most flash (see Flash above).
 
 It works where the kernel backend works:
 
@@ -275,15 +290,13 @@ commented `ExecStart` lines, which pass it as a systemd credential. The unit run
 system and other sandboxing; a settings file the page should save needs its directory in `ReadWritePaths=`.
 
 Windows: put the `-H windowsgui` build somewhere permanent, start it, allow it through the firewall (program
-rule, or TCP 6053 and UDP 5353), tick Start with Windows in the tray, and configure on the settings page.
+rule, or TCP 6053 and UDP 5353), tick Start with Windows in the tray, and configure on the settings page. Or let it
+install itself: see [Windows](#windows).
 
 ### Docker
 
-The image is for Linux hosts on amd64, arm64 and armv7. It has been tried on a Raspberry Pi 3's built-in adapter,
-with the command below and the kernel backend, the host's bond folder mounted in place of the volume. It connected to
-two devices, one of them bonded. A user reports BlueZ from a container working on Ubuntu 26.04 with a passive sensor,
-including two containers on one adapter ([#110](https://github.com/yuzi-co/btproxy/issues/110)). Not tried yet:
-pairing a new device, and adapter recovery.
+The image is for Linux hosts on amd64, arm64 and armv7. [Tested hardware](#tested-hardware) has what has been
+tried with it.
 
 ```sh
 docker run -d --name btproxy --restart unless-stopped --network host \
@@ -307,21 +320,8 @@ Or use [contrib/docker/compose.yaml](contrib/docker/compose.yaml). Flags go afte
 - On BlueZ, passive scanning and `ConnectDevice` depend on the host's `bluetoothd --experimental`, as in
   [Scanning](#scanning).
 - On Ubuntu, Docker's `docker-default` AppArmor profile blocks the system bus, so BlueZ fails with
-  `An AppArmor policy prevents this sender ... member="Hello"`. A copy of `docker-default` with these rules added
-  fixes it, as reported in [#110](https://github.com/yuzi-co/btproxy/issues/110). Docker does not keep that profile
-  on disk: write it out from Docker's template under a new name, put it in `/etc/apparmor.d/` so that it loads at
-  boot, load it now with `apparmor_parser -r`, and pass `--security-opt apparmor=<new name>` (in Compose, add
-  `apparmor=<new name>` to `security_opt`). The rules assume that `bluetoothd` and the bus daemon run unconfined, as
-  they do on a stock Ubuntu:
-
-  ```
-  dbus send bus=system path=/org/freedesktop/DBus interface=org.freedesktop.DBus
-       member={Hello,AddMatch,RemoveMatch,GetNameOwner,NameHasOwner} peer=(name=org.freedesktop.DBus),
-  dbus send bus=system peer=(name=org.bluez),
-  dbus receive bus=system peer=(label=unconfined),
-  ```
-
-  The kernel backend does not use D-Bus and needs no change.
+  `An AppArmor policy prevents this sender ... member="Hello"`. [docs/docker.md](docs/docker.md) has a profile that
+  fixes it. The kernel backend does not use D-Bus and needs no change.
 - For encryption, mount the key file read-only and pass `-encryption-key-file`. For the settings page, pass
   `-ui`, `-ui-password-file` and a `-config` file in a mounted directory.
 
@@ -341,8 +341,8 @@ Sizes: arm64 4.1 MiB, armv7 4.3 MiB, amd64 4.4 MiB, mipsle 4.8 MiB, Windows 8.1 
 `-H windowsgui` the Windows binary is a console program that logs like on Linux, with no tray.
 
 `-tags nobluez` leaves out BlueZ and D-Bus and makes `kernel` the default backend: arm64 3.4 MiB, armv7 3.5 MiB,
-amd64 3.6 MiB, mipsle 3.9 MiB. Releases have these builds only as the OpenWrt package `btproxy-nobluez`
-([Without BlueZ](#without-bluez)): on a router the saving is only about 0.3 MB of flash, as flash is compressed.
+amd64 3.6 MiB, mipsle 3.9 MiB. Releases have these builds only as the OpenWrt package `btproxy-nobluez`, which
+saves less on flash: see [Without BlueZ](#without-bluez).
 
 `-tags nonoise` leaves out API encryption (about 0.2 MiB less on mipsle, 4.6 MiB); such a build refuses to start when
 given a key:
@@ -380,7 +380,7 @@ Home Assistant discovers it over mDNS. Otherwise add it by hand: Add integration
 | `-metrics` | | Prometheus metrics address, see [Metrics](#metrics) |
 | `-encryption-key`, `-encryption-key-file` | | see [Encryption](#encryption); also `$BTPROXY_ENCRYPTION_KEY` |
 | `-encryption-provision` | `false` | let Home Assistant set the key; see [Encryption](#encryption) |
-| `-backend` | `auto`, `winrt` on Windows | `auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends) |
+| `-backend` | `auto`, `winrt` on Windows, `kernel` in `nobluez` builds | `auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends) |
 | `-connections` | `3` | connection slots per adapter |
 | `-scan-mode` | `active` | `active` or `passive` |
 | `-adv-allow`, `-adv-deny`, `-adv-deny-random` | | see [Advertisement filter](#advertisement-filter) |
@@ -405,8 +405,8 @@ Home Assistant discovers it over mDNS. Otherwise add it by hand: Add integration
 | `-debug` | `false` | debug logging |
 | `-tray` | on when there is no console | Windows tray icon |
 | `-log-file` | | also log to this file (Windows) |
-| `-service`, `-service-user` | | `install`, `update` or `uninstall` the Windows service, see [Windows service](#windows-service) |
-| `-setup` | | `install` or `uninstall` btproxy for this user, see [Installing](#installing) |
+| `-service`, `-service-user` | | `install`, `update` or `uninstall` the Windows service, see [Windows service](docs/windows.md#windows-service) |
+| `-setup` | | `install` or `uninstall` btproxy for this user, see [Installing](docs/windows.md#installing) |
 
 ### Backends
 
@@ -427,20 +427,13 @@ On Linux, the default `-backend auto` picks one at start and logs why:
 container. A `bluetoothd` that starts after the proxy is not stopped: the proxy logs an error within a minute, and
 needs a restart to change backend. The OpenWrt init script and the systemd unit start the proxy after `bluetoothd`.
 
-The kernel backend has run as root on the router under Status and on a Raspberry Pi 3's built-in adapter, with the
-shipped systemd unit on the Pi.
+[Tested hardware](#tested-hardware) has what the kernel backend has been tried with.
 
-- Tried with Home Assistant and two devices (a Tion Breezer 4S and a PAX Calima): scanning, connecting, GATT reads,
-  writes and notifications, bonds copied from BlueZ, and pairing, once, with the Breezer.
-- Docker: see [Docker](#docker).
-- Not tried: running without root, unpairing, connection parameter changes, several adapters, losing and
-  regaining the adapter, and the recovery steps.
-
-It does not reduce the radio failures described under
+The kernel backend does not reduce the radio failures described under
 [Scan pause and connect retries](#scan-pause-and-connect-retries): on the router they came at about the same rate as
 on BlueZ.
 
-To move a host from BlueZ, stop `bluetoothd` and restart the proxy. Its first start copies the bonds from
+To move a host from BlueZ, stop `bluetoothd` and restart the proxy; its first start copies the bonds from
 `/var/lib/bluetooth`. [Moving from BlueZ](docs/migrating-from-bluez.md) has the steps, checks and how to go back.
 
 ### Several adapters
@@ -477,8 +470,13 @@ Linux only: Windows has one Bluetooth adapter.
 ## Settings page
 
 `-config FILE` is a flat JSON object of flag values, such as `{"friendly-name": "Garage", "connections": 3}`,
-read at start. Command-line flags override it; a bad entry is logged and the rest apply. A file that cannot be
-read or parsed stops the proxy, since it may hold the encryption key.
+read at start. It holds only the settings the settings page shows (including the read-only `-bluetoothd-restart`
+and `-bond-dir`); any other name is logged as an unknown setting. `-backend`, `-ha-controls`, `-status-file`,
+`-ui`, `-ui-password`, `-ui-password-file`, `-encryption-key-file` and `-config` itself, and the Windows-only
+`-tray`, `-log-file`, `-service`, `-service-user` and `-setup`, go on the command line only. Start with Windows
+passes no flags, so on Windows those need the [service](docs/windows.md#windows-service) or a command line of your own.
+Command-line flags override the file; a bad entry is logged and the rest apply. A file that cannot be read or
+parsed stops the proxy, since it may hold the encryption key.
 
 `-ui ADDRESS` (such as `:8080`) serves the status (clients, connections, advertisement rate, scanner state, last
 warning or error) and a form for the settings relevant to the backend. Settings given on the command line show
@@ -488,7 +486,7 @@ procd or systemd; Windows: a new process).
 
 - A password is required, or btproxy refuses to start: `-ui-password-file` (preferred), `$BTPROXY_UI_PASSWORD`
   or `-ui-password`. HTTP Basic, any user name, one-second delay after a wrong one. On Windows, a page on a
-  loopback address can use a [login link](#windows) from the tray instead; it then answers only Host `localhost`
+  loopback address can use a [login link](docs/windows.md) from the tray instead; it then answers only Host `localhost`
   or loopback (against DNS rebinding).
 - The stored encryption key is never sent to the browser. Leave the field empty to keep it, type or generate a
   new one, or tick Remove; to read it, open the settings file.
@@ -503,11 +501,12 @@ btproxy stops. It is for what cannot reach the settings page, such as the LuCI p
 feeds with `/var/run/btproxy-status.json`, and scripts. Only the user btproxy runs as can read it.
 
 ```json
-{"updated":1764439200,"clients":1,"connections":0,"advert_rate":42.5,"scan_failed":false,
- "status":[{"key":"Version","value":"0.7.4"},{"key":"Home Assistant","value":"1 client connected"},...]}
+{"updated":1764439200,"version":"0.12.0","clients":1,"connections":0,"advert_rate":42.5,"scan_failed":false,
+ "status":[{"key":"Version","value":"0.12.0"},{"key":"Home Assistant","value":"1 client connected"},...]}
 ```
 
 `updated` is in Unix seconds: a file more than a few seconds old belongs to a btproxy that hung or was killed.
+`version` is left out by a build without a version.
 `status` holds the settings page's lines, in its order, as text.
 
 The server is a minimal HTTP/1.1 implementation (`net/http` would add about 4 MB; this adds 64 KB, with or
@@ -545,162 +544,15 @@ scrape_configs:
 
 ## Windows
 
-Windows 11 (tested) and Windows 10 2004+ (untested), pure Go over WinRT. Uses the default adapter, which must support LE and the central
-role; `-adapter`, `-bond-dir`, `-agent`, `-stall-timeout`, `-bluetoothd-restart`, `-usb-reset` and `-raw-adverts` have no effect.
+<!-- Old links to these sections land here. -->
+<a name="installing"></a><a name="windows-service"></a><a name="scheduled-task"></a>
 
-- Tray menu: status, Install... ([Installing](#installing)), Start with Windows, Run as a service, Settings..., Open log,
-  Quit. Quit, logoff and shutdown
-  withdraw mDNS.
-- To update one that is not installed, quit the tray, replace `btproxy.exe` and start it again. With the service
-  installed, the tray menu then
-  offers **Update service to** the new version.
-- Start with Windows writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\btproxy` without flags, so
-  settings go in the settings file.
-- The settings page is on by default (127.0.0.1, free port; `-ui ""` turns it off). The tray opens it with a
-  random URL token that becomes an HttpOnly, SameSite=Strict cookie, so other local users and sites cannot
-  use it. With `-tray=false` the link is printed to the console only, not to the log.
-- The settings page saves the settings file with access for its owner and SYSTEM only. A file written by hand
-  gets that on the first save; until then it has its directory's permissions.
-- Without a console, logs go to `%LOCALAPPDATA%\btproxy\btproxy.log` (rotated at 1 MB to `btproxy.log.1`,
-  crash traces included); start errors show a message box.
-- One instance per listen address; a second one says so and exits.
-- An API port that Windows refuses (WSAEACCES, as for a port in a reserved block, below) does not stop the
-  proxy: it logs why, shows "API port blocked" in the tray and on the settings page, and tries again (after 1, 2,
-  5 and 10 s, then every 30 s) until the port is free. Other bind errors stop it, a port in use too: that is
-  most likely another btproxy on the same adapter, which the single instance check misses when the address is
-  written differently (`:6053`, `0.0.0.0:6053`). On Linux every bind error stops it.
-- Windows reserves blocks of TCP ports at boot for Hyper-V, WSL and Docker, inside the dynamic port range. Where
-  that range starts low (1024 on some PCs, rather than 49152), a block can land on 6053, and the proxy cannot
-  bind it until the block is freed. btproxy warns at start when the API or metrics port is in the dynamic range,
-  names the excluded range when a bind is refused, and keeps trying. To free the port, from an elevated prompt:
-  `net stop winnat`, then `net start winnat` once btproxy serves. To keep it from coming back:
-  `netsh int ipv4 set dynamicport tcp start=49152 num=16384`, and the same with `ipv6`.
-- btproxy also warns at start when the API or metrics port is one a Windows service uses (such as 445 or 3389),
-  and the settings page refuses such a port, or one inside a block Windows has reserved. A port under an
-  exclusion added with `netsh int ipv4 add excludedportrange` stays usable: WinNAT leaves it alone, and btproxy
-  can bind it.
-- Home Assistant needs TCP 6053 in and, for discovery, UDP 5353; Windows Firewall asks on first start.
-- On a laptop that switches between Ethernet and Wi-Fi, set a fixed `-mac`.
-
-Tested on Windows 11 (Intel): scanning, mode changes, the scanning switch, connecting, discovery, reads, notification on/off, MTU
-247, cache clearing, disconnect. Not yet tried against a device: writes, notification delivery, pairing,
-unpairing a bonded device, link loss, radio off and on.
-
-Differences from the Linux backends:
-
-- Advertisements are rebuilt from WinRT's parsed sections in original order, so bytes match the air. Scan
-  responses arrive as separate entries, except empty ones, which are dropped. Extended
-  advertisements are included; PHYs are not reported.
-- Windows owns connections: the link drops a few seconds after the proxy lets go, and stays up while another
-  program or Windows uses the device. Services Windows keeps (such as HID) have no characteristics.
-- Windows connects only to devices it has seen advertising or paired ("device not found" right after a start).
-- Pairing accepts Just Works, passkey display and numeric comparison; passkey entry fails. Windows keeps the
-  bond.
-- Connect retries: an out-of-range device hits the 30 s limit (not retried). A link that fails in its first
-  connection events (Unreachable, `ERROR_GEN_FAILURE`, `ERROR_DEVICE_NOT_AVAILABLE`, or down after discovery)
-  is retried after `-connect-retry-delay` (doubling before each further retry), unless the attempt took over 5 s or
-  the retry would start over 10 s after the first. Not found, access denied, cancelled, ATT errors and timeouts
-  fail at once.
-- Other programs' watchers keep the radio scanning during the scan pause. A stopped watcher is restarted
-  (checked every 10 s, retried every 5 s).
-
-### Installing
-
-Start `btproxy.exe` from Explorer and it asks whether to install. You don't need administrator rights.
-
-- Yes copies it to `%LOCALAPPDATA%\Programs\btproxy`, adds it to the Start menu and Installed apps, turns on
-  Start with Windows and starts the copy. You can delete the download.
-- No runs it from where it is. It won't ask again, because it saves an empty settings file. To install later, choose
-  Install... from the tray icon.
-
-It asks only on a first start, with no flags, no settings file and Start with Windows off. If nobody answers within a
-minute, btproxy runs without installing, so a shortcut or task that starts it at logon never waits for long.
-
-To update, start the new `btproxy.exe` and answer Yes. It closes the installed btproxy, replaces it and starts
-it again. If you answer No, or the version isn't newer, the installed btproxy starts instead. A btproxy without a tray
-icon has to be closed by hand first.
-
-Windows Firewall keeps a rule per file, so it asks again for the installed copy. Allowing it takes administrator rights.
-
-To uninstall, use Installed apps. If the [service](#windows-service) is installed, Windows asks for administrator
-rights and the service goes too, for every user of the PC. Settings and logs stay. The service's settings replace the
-tray's, as they do when you untick Run as a service.
-
-`btproxy.exe -setup install` and `-setup uninstall` do the same from a prompt. Installing from a
-prompt restarts btproxy only if it was running.
-
-The service runs its own copy from `%ProgramFiles%\btproxy`, which only administrators can change.
-
-### Windows service
-
-btproxy runs from the tray while you are logged on, or as a Windows service, before anyone logs on and through
-logoff. Tick **Run as a service** in the tray menu to switch: Windows asks for administrator rights, the service
-starts with the tray's settings, and the tray then controls it. Untick it to go back; the tray takes the
-service's settings with it.
-
-While the service runs, the tray menu shows its status, starts and stops it, and opens its settings page and log.
-Keep Start with Windows on for the tray to come back at logon; Quit closes the tray only.
-
-From an elevated prompt, `btproxy.exe -service install` and `-service uninstall` do the same without the tray
-(the release build shows the result in a message box). Install copies the settings file (`-config`, or yours)
-to the service, refusing a file that does not read as settings, and uninstall copies the service's back there,
-for the `-service-user` (or you) and SYSTEM only. The tray passes its own settings file and user, as the
-administrator who answers the prompt may be someone else. Other flags given with install go on the service's
-command line, except `-tray` and `-log-file`. Any user can read that command line (`sc qc btproxy`), so install
-refuses `-encryption-key` and `-ui-password`: keep keys in the settings file. It also refuses
-`-encryption-key-file`, `-ui-password-file` and `-status-file` outside `%ProgramData%\btproxy`, as the service runs
-as SYSTEM and a user could turn such a path into a link to any file.
-
-- Service `btproxy` ("btproxy Bluetooth proxy"), LocalSystem, automatic start (delayed), after the Bluetooth
-  Support Service. After a failure it is restarted in 2 s, then 5 s, then 10 s for each further one within the
-  hour. A restart from the settings page or Home Assistant stops it with an error and counts as one.
-- The service runs a copy, `%ProgramFiles%\btproxy\btproxy-service.exe`, which only administrators may change:
-  it runs as SYSTEM. When that copy differs from the `btproxy.exe` the tray runs, the tray menu shows **Update
-  service to** the tray's version: Windows asks for administrator rights, the service is stopped, the copy replaced
-  and the service started again, with its settings and flags kept. `btproxy.exe -service update` from an elevated
-  prompt does the same. Install that fails removes the service again.
-- Settings and log are in `%ProgramData%\btproxy` (`config.json`, `btproxy.log`), owned by administrators,
-  limited to SYSTEM and administrators, and readable by the user who installed it (`-service-user` names
-  another). That user may also start and stop it without administrator rights. Install refuses a
-  `%ProgramData%\btproxy`, or a file in it, that another user owns, or a link.
-- The settings page is on loopback with a token, as from the tray; the service leaves its address in
-  `%ProgramData%\btproxy\ui` for the tray, and keeps it across restarts unless `-ui` sets one.
-- Install adds a firewall rule `btproxy` for the program; uninstall removes it and the copy in
-  `%ProgramFiles%`. The settings and log stay.
-
-Tried on Windows 11: install and uninstall from the tray, scanning, connecting, reads and notifications from the
-service (session 0), and starting and stopping it as the user who installed it. Not yet tried there: pairing,
-connection parameters and sleep.
-
-### Scheduled task
-
-An alternative to the service, and the setup the passive scanning report above comes from
-([#15](https://github.com/yuzi-co/btproxy/issues/15)): a task that starts btproxy at boot as SYSTEM.
-
-In an elevated PowerShell, with `btproxy.exe` in the current directory:
-
-```powershell
-$dir = "$env:ProgramData\btproxy"
-New-Item -ItemType Directory -Force $dir | Out-Null
-icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
-Copy-Item btproxy.exe $dir
-$exe = "$dir\btproxy.exe"
-$arg = "-tray=false -ui= -config `"$dir\config.json`" -log-file `"$dir\btproxy.log`""
-Register-ScheduledTask btproxy -User SYSTEM -RunLevel Highest `
-  -Action (New-ScheduledTaskAction -Execute $exe -Argument $arg) `
-  -Trigger (New-ScheduledTaskTrigger -AtStartup) `
-  -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
-New-NetFirewallRule -DisplayName btproxy -Direction Inbound -Program $exe -Action Allow | Out-Null
-Start-ScheduledTask btproxy
-```
-
-- Settings go in `%ProgramData%\btproxy\config.json`, written by hand (or copied from
-  `%LOCALAPPDATA%\btproxy\config.json`); the `icacls` line keeps it, with any key in it, to SYSTEM and
-  administrators. There is no tray to open the settings page, so `-ui=` turns it off; for a page, give `-ui` a fixed
-  address and `-ui-password-file` a file in `%ProgramData%\btproxy`.
-- Turn off Start with Windows in the tray first: a second btproxy on the same listen address cannot take the port.
-- `Stop-ScheduledTask btproxy` stops it; `Unregister-ScheduledTask btproxy` and
-  `Remove-NetFirewallRule -DisplayName btproxy` remove it.
+Windows 11 and Windows 10 2004+, pure Go over WinRT, with the default adapter, which must support LE and the
+central role. btproxy installs itself for the user without administrator rights, shows a tray icon, starts with
+Windows, logs to a file, and can run as a Windows service that the tray controls and updates, or from a scheduled
+task. [docs/windows.md](docs/windows.md) has all of it: [installing](docs/windows.md#installing), the
+[service](docs/windows.md#windows-service), the [scheduled task](docs/windows.md#scheduled-task), the flags that have
+no effect, the ports Windows reserves, and how the WinRT backend differs from the Linux ones.
 
 ## mDNS
 
@@ -991,22 +843,8 @@ btproxy -conn-interval 7.5ms-15ms -conn-devices AA:BB:CC:DD:EE:FF    # one devic
 - Home Assistant tells Bluetooth proxies apart by their Bluetooth address. Some controllers, such as the nRF
   radio in MikroTik's hAP be3 Media, have no public address and read `00:00:00:00:00:00`; two such proxies would
   collide, so give each its own with `-bt-mac`. btproxy warns at start when an adapter has no address.
-- At most 16 API clients, and 4 from one address: a fifth from the same address takes the place of that
-  address's oldest client, so Home Assistant reconnecting after a network drop is not refused for its own dead
-  connections. When all 16 slots are taken, a new connection takes the place of the oldest client that has not
-  set up yet (with encryption, finished the handshake; without, sent Hello), and is refused if there is none.
-  With encryption this keeps connections without the key from locking Home Assistant out. Without it, any host
-  can still take the slots, as it can use the proxy: an IPv6 host has addresses to spare. A client has 5 s to
-  send Hello or, with encryption, to finish the handshake, and then 30 s for Hello. After that, dead clients are
-  found with TCP keepalive (30 s idle, 3 probes 10 s apart); there is no idle timeout.
-- Each client has a 256-message send queue. Advertisements and log lines are dropped once it is half full;
-  anything else finding it full closes the client, as does a write over 10 s.
-- GATT requests wait in a queue per connection, of at most 256 requests and 1 MiB of write data; one over that
-  fails with a GATT error. A client with 32 device or connection parameter requests running is closed.
-- A client's disconnect waits, for up to 5 s, until the GATT requests queued on the connection before it have
-  run, as an ESP32 proxy handles a client's messages in order: writes sent just before a disconnect still reach
-  the device. The kernel backend also lets written data leave for the adapter before it drops the link. When the
-  last client leaves, connections are dropped without waiting for queued requests.
+- Limits on API clients, their send queues and the GATT request queues, and how a disconnect waits for queued
+  writes: see [docs/internals.md](docs/internals.md).
 
 ## Logs
 

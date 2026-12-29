@@ -4,7 +4,7 @@ The kernel backend does the same job as BlueZ without `bluetoothd` or D-Bus, and
 
 ## Check where you are
 
-Look for `backend chosen` in the log:
+With `-backend auto`, the default, the proxy logs which backend it picked and why:
 
 ```sh
 logread | grep 'backend chosen'                # OpenWrt
@@ -12,6 +12,8 @@ journalctl -u btproxy | grep 'backend chosen'  # systemd
 ```
 
 `backend=kernel` means there is nothing to do. On `backend=bluez`, the `reason` says why.
+
+There is no such line when the backend is set: `-backend kernel` or `-backend bluez` on the command line, in a systemd drop-in, or as the `backend` option on OpenWrt. That setting is then the backend. The `btproxy-nobluez` package, like any build with `-tags nobluez`, defaults to `kernel` and logs no such line either: it is on the kernel backend already. With [metrics](../README.md#metrics) on, `btproxy_info` has the backend as a label.
 
 ## Can this host move?
 
@@ -54,7 +56,7 @@ Docker: stop `bluetoothd` on the host, mount `/var/lib/bluetooth:/var/lib/blueto
 
 ## Check it worked
 
-- The log says `backend chosen backend=kernel`.
+- With `-backend auto`, the log says `backend chosen backend=kernel`. With `-backend kernel`, the log says `btproxy started`: the kernel backend refuses to start while `bluetoothd` runs.
 - Home Assistant shows the proxy as connected, and its advertisements keep arriving.
 - Connect to each bonded device from Home Assistant.
 
@@ -62,7 +64,7 @@ Docker: stop `bluetoothd` on the host, mount `/var/lib/bluetooth:/var/lib/blueto
 
 | | BlueZ | Kernel |
 |---|---|---|
-| Bonds | `/var/lib/bluetooth` | `-bond-dir`: `/etc/btproxy` on OpenWrt, `/var/lib/btproxy` under the systemd unit |
+| Bonds | `/var/lib/bluetooth` | `-bond-dir`: `/etc/btproxy` by default (OpenWrt, the deb and rpm packages, Docker), `/var/lib/btproxy` under [contrib/systemd/btproxy.service](../contrib/systemd/btproxy.service) |
 | `-raw-adverts` | used | ignored: it always reads the HCI monitor |
 | `-bluetoothd-restart` and the Restart Bluetooth stack button | used | do nothing |
 | `-agent` | used | not used: the backend confirms Just Works pairing itself |
@@ -83,7 +85,7 @@ opkg remove bluez-daemon  # 24.10 and older, followed by dbus and the libraries 
 
 On other distributions, remove the `bluez` package if nothing else needs it.
 
-A build with `-tags nobluez` leaves BlueZ and D-Bus out of the binary as well, which saves about 0.6 to 0.7 MiB. The [README](../README.md#build) shows how to build it. On an OpenWrt router that is only about 0.2 MB of flash, because the overlay compresses the binary. A `nobluez` build always uses the kernel backend.
+On OpenWrt, the `btproxy-nobluez` package leaves BlueZ and D-Bus out of the binary as well: the binary is about 0.85 MB smaller, but the package takes only about 0.3 MB less flash, because the overlay compresses it. [Without BlueZ](../README.md#without-bluez) has how to switch to it. Elsewhere, [build](../README.md#build) with `-tags nobluez`. A `nobluez` build always uses the kernel backend.
 
 ## Go back
 
