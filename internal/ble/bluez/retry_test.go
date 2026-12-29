@@ -128,12 +128,13 @@ func TestLinkLostWhileResolvingNotRetriedWhenWithdrawn(t *testing.T) {
 // A radio failure that took long is not the quick failure retries are for, unlike a link that was up for a while.
 func TestSlowRadioFailureIsNotRetried(t *testing.T) {
 	a, bz := openForRetries(t, 4, 0)
+	a.retry.Fast = 300 * time.Millisecond // retryFast, shortened so that the test need not wait 3 s
 	hold := make(chan struct{})
 	bz.mu.Lock()
 	bz.connectFail = true
 	bz.hold = hold
 	bz.mu.Unlock()
-	time.AfterFunc(retryFast+200*time.Millisecond, func() { close(hold) })
+	time.AfterFunc(a.retry.Fast+200*time.Millisecond, func() { close(hold) })
 	if _, err := a.Connect(0xAABBCCDDEEFF, ble.AddrPublic, retryEvents); err == nil {
 		t.Fatal("connect did not fail")
 	}
