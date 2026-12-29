@@ -12,8 +12,11 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  # The tests and the build run side by side; the release job publishes only when both have passed.
+  test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       CGO_ENABLED: "0"
     steps:
@@ -26,8 +29,24 @@ jobs:
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
-          GOOS=windows "$(go env GOPATH)/bin/govulncheck" ./...
+          "$(go env GOPATH)/bin/govulncheck" ./... & linux=$!
+          GOOS=windows "$(go env GOPATH)/bin/govulncheck" ./... & windows=$!
+          failed=0
+          wait "$linux" || failed=1
+          wait "$windows" || failed=1
+          exit "$failed"
+
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: Build
         run: |
           flags="-s -w -X main.version=${GITHUB_REF_NAME#v}"
@@ -36,17 +55,23 @@ jobs:
             go build -trimpath -tags "$4" -ldflags="$flags $3" -o "pkg/$1/$2" ./cmd/btproxy
             cp LICENSE README.md "pkg/$1/"
           }
-          GOOS=linux GOARCH=amd64 build linux-amd64 btproxy
-          GOOS=linux GOARCH=arm64 build linux-arm64 btproxy
-          GOOS=linux GOARCH=arm GOARM=7 build linux-armv7 btproxy
-          GOOS=linux GOARCH=mipsle GOMIPS=softfloat build linux-mipsle btproxy
+          # The version resource, before the Windows build that links it.
           go run ./internal/winres/gen "${GITHUB_REF_NAME#v}" cmd/btproxy
-          GOOS=windows GOARCH=amd64 build windows-amd64 btproxy.exe "-H windowsgui"
+          # Side by side, and the step fails if any of them does.
+          pids=
+          (export GOOS=linux GOARCH=amd64; build linux-amd64 btproxy) & pids="$pids $!"
+          (export GOOS=linux GOARCH=arm64; build linux-arm64 btproxy) & pids="$pids $!"
+          (export GOOS=linux GOARCH=arm GOARM=7; build linux-armv7 btproxy) & pids="$pids $!"
+          (export GOOS=linux GOARCH=mipsle GOMIPS=softfloat; build linux-mipsle btproxy) & pids="$pids $!"
+          (export GOOS=windows GOARCH=amd64; build windows-amd64 btproxy.exe "-H windowsgui") & pids="$pids $!"
           # For btproxy-nobluez, which is only an OpenWrt package: outside pkg/linux-*, which become archives.
-          GOOS=linux GOARCH=amd64 build nobluez-amd64 btproxy "" nobluez
-          GOOS=linux GOARCH=arm64 build nobluez-arm64 btproxy "" nobluez
-          GOOS=linux GOARCH=arm GOARM=7 build nobluez-armv7 btproxy "" nobluez
-          GOOS=linux GOARCH=mipsle GOMIPS=softfloat build nobluez-mipsle btproxy "" nobluez
+          (export GOOS=linux GOARCH=amd64; build nobluez-amd64 btproxy "" nobluez) & pids="$pids $!"
+          (export GOOS=linux GOARCH=arm64; build nobluez-arm64 btproxy "" nobluez) & pids="$pids $!"
+          (export GOOS=linux GOARCH=arm GOARM=7; build nobluez-armv7 btproxy "" nobluez) & pids="$pids $!"
+          (export GOOS=linux GOARCH=mipsle GOMIPS=softfloat; build nobluez-mipsle btproxy "" nobluez) & pids="$pids $!"
+          failed=0
+          for pid in $pids; do wait "$pid" || failed=1; done
+          [ "$failed" = 0 ]
           mkdir -p dist
           for d in pkg/linux-*; do
             tar -C "$d" --owner=0 --group=0 -cf - btproxy LICENSE README.md | gzip -9 > "dist/btproxy-${d#pkg/}.tar.gz"
@@ -59,6 +84,22 @@ jobs:
           contrib/linux/package.sh "${GITHUB_REF_NAME#v}" dist amd64=pkg/linux-amd64/btproxy \
             arm64=pkg/linux-arm64/btproxy armv7=pkg/linux-armv7/btproxy
           (cd dist && sha256sum btproxy* luci-app-btproxy* > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -151,3 +192,5 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,scope=release,mode=max
