@@ -3,3 +3,6 @@
 __pycache__/
 # btproxy.exe's version resource, made for a release by internal/winres/gen
 *.syso
+/.superpowers/
+/.claude/worktrees/
+/.claude/settings.local.json

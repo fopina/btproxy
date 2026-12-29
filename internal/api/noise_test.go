@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
@@ -258,7 +259,7 @@ func TestNoiseReplayEvictable(t *testing.T) {
 		}
 		replays = append(replays, c)
 	}
-	waitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
+	bletest.WaitFor(t, "all clients", func() bool { return clientCount(s) == maxClients })
 
 	c := dial()
 	if !closed(replays[0]) {

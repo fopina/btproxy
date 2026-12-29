@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.bin binary
+internal/ble/winrt/gen/** linguist-generated
+proto/*.proto linguist-generated

@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
@@ -143,21 +144,12 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	return w.b.Write(p)
 }
 
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-	}
-}
-
 // The hold sets its parameters at once after the device's update, holds them through events of other connections,
 // sets them again when the device changes them later, and ends with the link.
 func TestHoldRun(t *testing.T) {
 	_, c, _, done := startHold(t)
 	c.write(updateComplete(0, 0x40, asked)) // the device's request, granted by the kernel
-	waitFor(t, "the first send", func() bool { return c.sent() == 1 })
+	bletest.WaitFor(t, "the first send", func() bool { return c.sent() == 1 })
 	c.write(updateComplete(0, 0x41, asked)) // another connection
 	c.write(disconnComplete(0x41))
 	time.Sleep(50 * time.Millisecond)
@@ -165,7 +157,7 @@ func TestHoldRun(t *testing.T) {
 		t.Fatalf("%d sends after another connection's events", n)
 	}
 	c.write(updateComplete(0, 0x40, asked)) // the device again
-	waitFor(t, "the second send", func() bool { return c.sent() == 2 })
+	bletest.WaitFor(t, "the second send", func() bool { return c.sent() == 2 })
 	c.write(disconnComplete(0x40))
 	select {
 	case <-done:

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
@@ -57,17 +58,6 @@ func clientCount(s *Server) int {
 	return len(s.clients)
 }
 
-// waitFor polls cond for up to 5 s.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !cond(); {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 // TestStalledClient broadcasts to a client that reads everything and one that reads nothing. Broadcasts must
 // not wait for the stalled client, which is closed once its queue overflows, and the other client must get
 // every message, in order.
@@ -78,7 +68,7 @@ func TestStalledClient(t *testing.T) {
 	t.Cleanup(func() { l.Close() })
 	hello(t, l.dial(t)) // never read again
 	good := hello(t, l.dial(t))
-	waitFor(t, "two clients", func() bool { return clientCount(s) == 2 })
+	bletest.WaitFor(t, "two clients", func() bool { return clientCount(s) == 2 })
 
 	const n = 4 * outQueue
 	got := make(chan uint32, n)
@@ -99,7 +89,7 @@ func TestStalledClient(t *testing.T) {
 		s.broadcast(msgBTGATTNotifyDataResponse, binary.BigEndian.AppendUint32(nil, i))
 		busy += time.Since(start)
 		if i%64 == 63 { // let the reading client keep up, so only the stalled one overflows
-			waitFor(t, "the reading client", func() bool { return len(got) == int(i+1) })
+			bletest.WaitFor(t, "the reading client", func() bool { return len(got) == int(i+1) })
 		}
 	}
 	if busy > time.Second {
@@ -110,7 +100,7 @@ func TestStalledClient(t *testing.T) {
 			t.Fatalf("message %d carried %d", i, v)
 		}
 	}
-	waitFor(t, "the stalled client to be closed", func() bool { return clientCount(s) == 1 })
+	bletest.WaitFor(t, "the stalled client to be closed", func() bool { return clientCount(s) == 1 })
 }
 
 // TestStalledClientAdverts fills a stalled client's queue with advertisements: they are dropped, and the
@@ -185,7 +175,7 @@ func TestNoGoroutineLeak(t *testing.T) {
 	}
 	stalled := l.dial(t)
 	stalled.Write(sub)
-	waitFor(t, "four clients set up", func() bool {
+	bletest.WaitFor(t, "four clients set up", func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		n := 0
@@ -205,14 +195,14 @@ func TestNoGoroutineLeak(t *testing.T) {
 		payload[0] = byte(i)
 		s.broadcast(msgBTGATTNotifyDataResponse, payload)
 	}
-	waitFor(t, "the stalled client to be closed", func() bool { return clientCount(s) < 4 })
+	bletest.WaitFor(t, "the stalled client to be closed", func() bool { return clientCount(s) < 4 })
 	s.mu.Lock()
 	for c := range s.clients {
 		c.c.Close()
 	}
 	s.mu.Unlock()
-	waitFor(t, "no clients", func() bool { return clientCount(s) == 0 })
-	waitFor(t, "the clients' goroutines to end", func() bool { return runtime.NumGoroutine() <= base })
+	bletest.WaitFor(t, "no clients", func() bool { return clientCount(s) == 0 })
+	bletest.WaitFor(t, "the clients' goroutines to end", func() bool { return runtime.NumGoroutine() <= base })
 }
 
 // flakyListener fails its first accepts as a process out of file descriptors does.

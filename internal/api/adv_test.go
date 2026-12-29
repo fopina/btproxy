@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/ble/bletest"
 	"github.com/yuzi-co/btproxy/internal/bleadv"
 	"github.com/yuzi-co/btproxy/internal/logx"
 )
@@ -337,7 +338,7 @@ func TestAdvEventsOnlyToSubscribers(t *testing.T) {
 	adv.Setup(0, nil, nil) // armed, as after the integration's first call
 	tc := startServer(t, testAdapter{}, withConfig(Config{Adv: adv}))
 	s := tc.s
-	waitFor(t, "hello", func() bool {
+	bletest.WaitFor(t, "hello", func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		for c := range s.clients {
@@ -347,7 +348,7 @@ func TestAdvEventsOnlyToSubscribers(t *testing.T) {
 	})
 	s.fireAdvEvent(ble.Advert{Addr: 1, Data: mustPayload(t, "0201061aff01")}) // not subscribed: not sent
 	tc.send(msgSubscribeHAServicesRequest, nil)
-	waitFor(t, "subscription", func() bool {
+	bletest.WaitFor(t, "subscription", func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		for c := range s.clients {
