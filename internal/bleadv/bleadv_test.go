@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -595,8 +596,8 @@ func TestAdvertiseCapsBurst(t *testing.T) {
 		repeat   int
 		want     time.Duration
 	}{
-		{"huge repeat", 10 * time.Millisecond, 1 << 40, 10 * time.Second},
-		{"huge duration", 1 << 62, 1 << 40, MaxBurst},
+		{"huge repeat", 10 * time.Millisecond, math.MaxInt, 10 * time.Second},
+		{"huge duration", 1 << 62, math.MaxInt32, MaxBurst},
 		{"negative duration", -time.Hour, 5, DefaultMinTx},
 		{"negative repeat", 200 * time.Millisecond, -7, 200 * time.Millisecond},
 	} {
