@@ -47,7 +47,7 @@ func TestDecideStart(t *testing.T) {
 func testSetup(t *testing.T) setup {
 	t.Helper()
 	dir := t.TempDir()
-	id := "btproxy-test-" + strconv.Itoa(os.Getpid())
+	id := "btproxy-test-" + strconv.Itoa(os.Getpid()) + "-" + t.Name() // tests run in parallel
 	s := setup{dir: filepath.Join(dir, "Programs", "btproxy"), shortcut: filepath.Join(dir, "btproxy.lnk"),
 		uninstallKey: `Software\` + id, runValue: id}
 	t.Cleanup(func() {
@@ -58,6 +58,7 @@ func testSetup(t *testing.T) setup {
 }
 
 func TestSetupInstallUpdateRemove(t *testing.T) {
+	t.Parallel()
 	s := testSetup(t)
 	if v := s.version(); v != "" {
 		t.Fatalf("installed before the test: %q", v)
@@ -208,6 +209,7 @@ func init() {
 // The installed copy removes itself while it runs, and what it moved aside goes too. It stays on its own drive: the
 // temporary folder may be on another.
 func TestSetupRemoveRunning(t *testing.T) {
+	t.Parallel()
 	s := testSetup(t)
 	if err := s.install(os.Args[0], "1.0.0"); err != nil {
 		t.Fatal(err)
@@ -274,6 +276,7 @@ func TestCloseRunning(t *testing.T) {
 
 // A removal that fails keeps the program and the entry that starts it, so that it can be tried again.
 func TestSetupRemoveAgain(t *testing.T) {
+	t.Parallel()
 	s := testSetup(t)
 	if err := s.install(os.Args[0], "1.0.0"); err != nil {
 		t.Fatal(err)
@@ -296,6 +299,7 @@ func TestSetupRemoveAgain(t *testing.T) {
 
 // With the program gone, the entry can still be removed.
 func TestSetupRemoveWithoutProgram(t *testing.T) {
+	t.Parallel()
 	s := testSetup(t)
 	if err := s.install(os.Args[0], "1.0.0"); err != nil {
 		t.Fatal(err)
@@ -311,6 +315,7 @@ func TestSetupRemoveWithoutProgram(t *testing.T) {
 
 // An executable the user put in the folder is registered where it is, and a failure does not delete it.
 func TestSetupInstallInPlace(t *testing.T) {
+	t.Parallel()
 	s := testSetup(t)
 	os.MkdirAll(s.dir, 0o755)
 	os.WriteFile(s.exe(), []byte("by hand"), 0o755)
@@ -330,7 +335,7 @@ func TestSetupInstallInPlace(t *testing.T) {
 // A copy with no tray window cannot be asked to quit: that is an error, not a copy overlooked.
 func TestCloseRunningNoTray(t *testing.T) {
 	defer func(d time.Duration) { closeTimeout = d }(closeTimeout)
-	closeTimeout = time.Second
+	closeTimeout = 300 * time.Millisecond
 	s := testSetup(t)
 	if err := s.install(os.Args[0], "1.0.0"); err != nil {
 		t.Fatal(err)
@@ -348,6 +353,7 @@ func TestCloseRunningNoTray(t *testing.T) {
 
 // -setup works with a settings file that does not parse: uninstalling must not need it.
 func TestSetupBrokenSettings(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.json")
 	os.WriteFile(path, []byte("{"), 0o644)
 	cmd := exec.Command(os.Args[0], "-tray=false", "-config", path, "-setup", "bogus")

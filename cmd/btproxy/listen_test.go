@@ -39,6 +39,8 @@ func TestStatusShowsBlockedPort(t *testing.T) {
 
 // listenBlocked lists the address as blocked while it waits, logs why, and clears it once the port is bound.
 func TestListenBlocked(t *testing.T) {
+	defer func(r []time.Duration) { listenRetry = r }(listenRetry)
+	listenRetry = []time.Duration{50 * time.Millisecond}
 	a, err := newTestApp(t, "-name", "proxy")
 	if err != nil {
 		t.Fatal(err)

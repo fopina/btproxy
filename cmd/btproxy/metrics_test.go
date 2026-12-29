@@ -74,6 +74,7 @@ btproxy_bluetoothd_restarts_total{node="proxy"} 2
 
 // The proxy serves its metrics on -metrics, with a line for its node.
 func TestMetricsEndpoint(t *testing.T) {
+	t.Parallel()
 	port := freePort(t)
 	startProxy(t, nil, "-backend", "fake", "-mdns=false", "-name", "proxy", "-mac", "02:00:00:00:00:01",
 		"-listen", "127.0.0.1:"+freePort(t), "-metrics", "127.0.0.1:"+port)
@@ -107,6 +108,7 @@ func TestCheckMetrics(t *testing.T) {
 
 // A metrics address that cannot be bound is logged, and the proxy serves on: metrics are optional.
 func TestMetricsListenFailureNotFatal(t *testing.T) {
+	t.Parallel()
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

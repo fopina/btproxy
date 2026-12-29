@@ -9,6 +9,7 @@ import (
 // rather than wait beside it. Linux has no single instance check, and the Windows one goes by the address as
 // written, so :6053 and 0.0.0.0:6053 pass it.
 func TestListenBusyPortStops(t *testing.T) {
+	t.Parallel()
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -17,6 +17,7 @@ var testChildArgs []string
 // The proxy warns at start when its API is plaintext and reachable from other hosts. Not run on Windows, where
 // listening on all interfaces would bring up a firewall prompt.
 func TestPlaintextWarning(t *testing.T) {
+	t.Parallel()
 	const key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	for _, c := range []struct {
 		name, host, key string

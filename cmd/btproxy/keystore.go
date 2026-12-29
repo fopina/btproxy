@@ -13,7 +13,8 @@ import (
 )
 
 // keyRestartDelay leaves time for the answer to reach Home Assistant before the restart that applies a key it set.
-const keyRestartDelay = time.Second
+// A variable, so that tests need not wait.
+var keyRestartDelay = time.Second
 
 // keyStore saves an API encryption key Home Assistant sets, with -encryption-provision: to the key file if one is
 // named, else to the settings file. The proxy reads it from there when it restarts.
