@@ -75,10 +75,6 @@ func (r *radio) onAir() bool {
 	return len(r.enabled) > 0 && r.enabled[len(r.enabled)-1]
 }
 
-func (r *radio) reset() {
-	r.calls, r.params, r.data, r.enabled = nil, nil, nil, nil
-}
-
 // fixture is a transmitter with a hand-moved clock and a recording radio.
 type fixture struct {
 	t     *Transmitter
