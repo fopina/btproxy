@@ -17,6 +17,7 @@ func parse(s string) (*Request, error) {
 }
 
 func TestReadRequest(t *testing.T) {
+	t.Parallel()
 	r, err := parse("GET /status.json?a=1&b=x%20y HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nX-A: 1\r\nx-a: 2\r\n\r\n")
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +33,7 @@ func TestReadRequest(t *testing.T) {
 }
 
 func TestReadRequestRejects(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 5000)
 	many := strings.Repeat("X-A: "+strings.Repeat("b", 1000)+"\r\n", 9)
 	for _, c := range []struct {
@@ -87,6 +89,7 @@ func okHandler(*Request) *Response { return text(200, "ok") }
 
 // A client that sends its request slowly (or not at all) is cut off at the deadline.
 func TestSlowClient(t *testing.T) {
+	t.Parallel()
 	addr := startServerLimits(t, okHandler, limits{conns: defaultLimits.conns, ioTimeout: 200 * time.Millisecond})
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -149,6 +152,7 @@ func TestConnLimit(t *testing.T) {
 }
 
 func TestErrorResponse(t *testing.T) {
+	t.Parallel()
 	addr := startServer(t, okHandler)
 	c, err := net.Dial("tcp", addr)
 	if err != nil {

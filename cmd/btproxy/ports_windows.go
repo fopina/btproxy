@@ -21,8 +21,8 @@ import (
 // rather than 49152), a block can land on the API port, which then fails at one boot in many (#134).
 
 // netshShow runs netsh with args and returns what it prints. Without a console window: the service and the
-// tray build have no console, and netsh would open one.
-func netshShow(args ...string) (string, error) {
+// tray build have no console, and netsh would open one. A variable, so that tests can fake netsh.
+var netshShow = func(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, netsh(), args...)

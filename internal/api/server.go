@@ -112,9 +112,10 @@ type Server struct {
 	accepted   uint64 // clients ever accepted, to order them; guarded by mu
 	perHostMax int    // maxClientsPerHost; a field so the tests can raise it
 
-	helloTimeout    time.Duration // fields so the tests can shorten them
-	setupTimeout    time.Duration
-	disconnectDrain time.Duration
+	helloTimeout       time.Duration // fields so the tests can shorten them
+	setupTimeout       time.Duration
+	disconnectDrain    time.Duration
+	restartDropTimeout time.Duration
 }
 
 // btConn is a connection slot. conn is nil while the connection is being made; dropped records a link that
@@ -151,7 +152,7 @@ func NewServer(cfg Config, adapter ble.Adapter, log *logx.Logger) *Server {
 		cfg: cfg, adapter: adapter, adv: cfg.Adv, log: log,
 		clients: map[*client]bool{}, conns: map[uint64]*btConn{}, scanKick: make(chan struct{}, 1),
 		helloTimeout: helloTimeout, setupTimeout: setupTimeout, disconnectDrain: disconnectDrain,
-		perHostMax: maxClientsPerHost,
+		restartDropTimeout: restartDropTimeout, perHostMax: maxClientsPerHost,
 	}
 	s.initScanner()
 	s.initStats()

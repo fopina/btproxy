@@ -170,6 +170,7 @@ func TestPoolAllowed(t *testing.T) {
 // TestPooledAdapters runs the proxy with two fake adapters pooled: one device, with the first adapter's
 // address, offering both adapters' connection slots.
 func TestPooledAdapters(t *testing.T) {
+	t.Parallel()
 	port := freePort(t)
 	p := startProxy(t, nil, "-backend", "fake", "-adapter", "hci0+hci1", "-mdns=false", "-connections", "2",
 		"-name", "proxy", "-mac", "02:00:00:00:00:01", "-listen", "127.0.0.1:"+port)

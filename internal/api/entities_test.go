@@ -95,6 +95,7 @@ func (tc *testClient) pressButton(id string) {
 
 // TestEntityKeysAreUnique covers every kind of entity, since Home Assistant keys entities across kinds.
 func TestEntityKeysAreUnique(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, &stackAdapter{available: true},
 		withConfig(Config{Restart: func() {}, LastProblem: func() string { return "" }}))
 	seen := map[uint64]string{}
@@ -111,6 +112,7 @@ func TestEntityKeysAreUnique(t *testing.T) {
 }
 
 func TestStackSensorFollowsTheScanner(t *testing.T) {
+	t.Parallel()
 	a := &fake.Adapter{}
 	tc := startServer(t, a)
 	if e, ok := tc.listAll()["bluetooth_stack"]; !ok || e.typ != msgListEntitiesBinarySensorResponse {
@@ -140,6 +142,7 @@ func (a statusAdapter) ScanStatus() ble.ScanStatus      { return ble.ScanStatus{
 func (statusAdapter) OnScanStatus(func(ble.ScanStatus)) {}
 
 func TestStackSensorStates(t *testing.T) {
+	t.Parallel()
 	for state, want := range map[ble.ScanState]bool{
 		ble.ScanIdle: true, ble.ScanStarting: true, ble.ScanRunning: true, ble.ScanStopping: true,
 		ble.ScanFailed: false, ble.ScanStopped: false,
@@ -155,6 +158,7 @@ func TestStackSensorStates(t *testing.T) {
 }
 
 func TestAdapterAddressSensor(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	tc.send(msgSubscribeStatesRequest, nil)
 	if got := tc.textOf("adapter_address"); got != ble.FormatMAC(1) {
@@ -164,6 +168,7 @@ func TestAdapterAddressSensor(t *testing.T) {
 
 // TestAdapterAddressSensorBTMAC shows the adapter's own address, not the one reported in its place.
 func TestAdapterAddressSensorBTMAC(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{}, withConfig(Config{BTMAC: 0xAABBCCDDEEFF}))
 	tc.send(msgSubscribeStatesRequest, nil)
 	if got := tc.textOf("adapter_address"); got != ble.FormatMAC(1) {
@@ -177,6 +182,7 @@ type sourceAdapter struct{ testAdapter }
 func (sourceAdapter) AdvertSource() string { return "HCI monitor" }
 
 func TestAdvertSourceSensor(t *testing.T) {
+	t.Parallel()
 	if _, ok := startServer(t, testAdapter{}).listAll()["advertisement_source"]; ok {
 		t.Error("listed for an adapter that does not report it")
 	}
@@ -193,6 +199,7 @@ type settingAdapter struct{ testAdapter }
 func (settingAdapter) ScanSetting() string { return "Active, passive unavailable" }
 
 func TestScanSettingSensor(t *testing.T) {
+	t.Parallel()
 	if _, ok := startServer(t, testAdapter{}).listAll()["scan_setting"]; ok {
 		t.Error("listed for an adapter that does not report it")
 	}
@@ -204,6 +211,7 @@ func TestScanSettingSensor(t *testing.T) {
 }
 
 func TestLastProblemSensor(t *testing.T) {
+	t.Parallel()
 	if _, ok := startServer(t, testAdapter{}).listAll()["last_problem"]; ok {
 		t.Error("listed without a source")
 	}
@@ -224,6 +232,7 @@ func TestLastProblemSensor(t *testing.T) {
 
 // Home Assistant refuses a state over 255 characters, and protobuf strings must be valid UTF-8.
 func TestStateTextIsCutToFit(t *testing.T) {
+	t.Parallel()
 	got := stateText(strings.Repeat("é", 200))
 	if len(got) > maxStateText || !utf8.ValidString(got) {
 		t.Errorf("%d bytes, valid %v", len(got), utf8.ValidString(got))
@@ -260,6 +269,7 @@ func (a *scanCounter) counts() (running, starts int) {
 }
 
 func TestScanSwitch(t *testing.T) {
+	t.Parallel()
 	a := &scanCounter{}
 	tc := startServer(t, a)
 	if e := tc.listAll()["scanning"]; e.typ != msgListEntitiesSwitchResponse {
@@ -289,6 +299,7 @@ func TestScanSwitch(t *testing.T) {
 
 // A client that subscribes while the switch is off must not restart the scan behind its back.
 func TestSubscribingDoesNotOverrideTheSwitch(t *testing.T) {
+	t.Parallel()
 	a := &scanCounter{}
 	tc := startServer(t, a)
 	tc.send(msgSubscribeStatesRequest, nil)
@@ -303,6 +314,7 @@ func TestSubscribingDoesNotOverrideTheSwitch(t *testing.T) {
 
 // Turning it on with nobody subscribed must not scan for no one.
 func TestSwitchOnWithoutSubscribers(t *testing.T) {
+	t.Parallel()
 	a := &scanCounter{}
 	tc := startServer(t, a)
 	tc.send(msgSubscribeStatesRequest, nil)
@@ -316,6 +328,7 @@ func TestSwitchOnWithoutSubscribers(t *testing.T) {
 }
 
 func TestStackSensorStaysOnWhileSwitchedOff(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, &fake.Adapter{})
 	tc.subscribeAdverts()
 	tc.send(msgSubscribeStatesRequest, nil)
@@ -327,6 +340,7 @@ func TestStackSensorStaysOnWhileSwitchedOff(t *testing.T) {
 
 // A command for an entity the proxy does not have is ignored, without closing the connection.
 func TestUnknownEntityCommands(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	tc.setSwitch("no_such_switch", false)
 	tc.pressButton("no_such_button")
@@ -335,6 +349,7 @@ func TestUnknownEntityCommands(t *testing.T) {
 }
 
 func TestBadEntityCommandClosesTheClient(t *testing.T) {
+	t.Parallel()
 	for _, typ := range []uint32{msgSwitchCommandRequest, msgButtonCommandRequest} {
 		tc := startServer(t, testAdapter{})
 		tc.send(typ, []byte{0xff})
@@ -354,6 +369,7 @@ func TestBadEntityCommandClosesTheClient(t *testing.T) {
 // A host that runs the proxy and has its own controls hides these, and a command from an entity Home Assistant
 // still remembers must not act.
 func TestHideControls(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Restart: func() { t.Error("restarted") }, HideControls: true}
 	listed := startServer(t, &stackAdapter{available: true}, withConfig(cfg)).listAll()
 	for _, id := range []string{"scanning", "restart_proxy", "restart_bluetooth"} {
@@ -378,6 +394,7 @@ func TestHideControls(t *testing.T) {
 }
 
 func TestRestartButtonListing(t *testing.T) {
+	t.Parallel()
 	if _, ok := startServer(t, testAdapter{}).listAll()["restart_proxy"]; ok {
 		t.Error("listed with nothing to restart")
 	}
@@ -395,6 +412,7 @@ func TestRestartButtonListing(t *testing.T) {
 
 // TestRestartButtonDropsConnectionsFirst checks the order: the bluetooth connection goes before the proxy.
 func TestRestartButtonDropsConnectionsFirst(t *testing.T) {
+	t.Parallel()
 	conn := &recordingConn{}
 	restarted := make(chan bool, 1)
 	cfg := Config{Restart: func() { restarted <- conn.disconnected.Load() }}
@@ -413,15 +431,14 @@ func TestRestartButtonDropsConnectionsFirst(t *testing.T) {
 
 // A stuck stack is the reason to press the button, so it must not hold up the restart.
 func TestRestartButtonDoesNotWaitForAStuckDisconnect(t *testing.T) {
-	old := restartDropTimeout
-	restartDropTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { restartDropTimeout = old })
+	t.Parallel()
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	conn := &recordingConn{hang: release}
 	restarted := make(chan struct{})
 	cfg := Config{Restart: func() { close(restarted) }}
-	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return conn, nil }}, withConfig(cfg))
+	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return conn, nil }}, withConfig(cfg),
+		withSetup(func(s *Server) { s.restartDropTimeout = 50 * time.Millisecond }))
 	tc.connect()
 	tc.pressButton("restart_proxy")
 	select {
@@ -451,6 +468,7 @@ func (l *logBuffer) String() string {
 
 // Pressing a button is not a problem, so it must not show up as the last problem.
 func TestRestartButtonPressesAreNotWarnings(t *testing.T) {
+	t.Parallel()
 	var logs logBuffer
 	restarted := make(chan struct{})
 	a := &stackAdapter{available: true, pressed: make(chan struct{}, 1)}
@@ -467,6 +485,7 @@ func TestRestartButtonPressesAreNotWarnings(t *testing.T) {
 
 // A press that is refused is a problem: the stack that needed restarting did not get restarted.
 func TestRefusedStackRestartIsAWarning(t *testing.T) {
+	t.Parallel()
 	var logs logBuffer
 	a := &stackAdapter{available: true, err: errors.New("too soon"), pressed: make(chan struct{}, 1)}
 	tc := startServer(t, a, withLog(logx.New(&logs, logx.LevelInfo, nil)))
@@ -515,6 +534,7 @@ func (a *stackAdapter) RestartStack() error {
 }
 
 func TestStackButtonListing(t *testing.T) {
+	t.Parallel()
 	if _, ok := startServer(t, testAdapter{}).listAll()["restart_bluetooth"]; ok {
 		t.Error("listed for an adapter that cannot restart its stack")
 	}
@@ -528,6 +548,7 @@ func TestStackButtonListing(t *testing.T) {
 }
 
 func TestStackButtonPress(t *testing.T) {
+	t.Parallel()
 	for _, err := range []error{nil, errors.New("too soon")} {
 		a := &stackAdapter{available: true, err: err, pressed: make(chan struct{}, 1)}
 		tc := startServer(t, a)

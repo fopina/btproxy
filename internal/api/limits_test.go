@@ -17,6 +17,7 @@ import (
 
 // Connections over the limit are closed, and a slot that comes free can be used again.
 func TestClientLimit(t *testing.T) {
+	t.Parallel()
 	l := newPipeListener()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())
 	s.perHostMax = maxClients + 1 // the pipe clients all come from one host
@@ -64,6 +65,7 @@ func closed(c net.Conn) bool {
 // the place of its oldest one that has not set up, or else its oldest, as Home Assistant's reconnects must not
 // be refused for its own dead connections.
 func TestClientLimitPerHost(t *testing.T) {
+	t.Parallel()
 	l := newPipeListener()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())
 	go s.Serve(l)
@@ -89,6 +91,7 @@ func TestClientLimitPerHost(t *testing.T) {
 // With every slot taken, a new client takes the place of the oldest one that has not set up, and is refused
 // when all have.
 func TestClientLimitEvictsUnproved(t *testing.T) {
+	t.Parallel()
 	l := newPipeListener()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())
 	s.perHostMax = maxClients + 1
@@ -151,6 +154,7 @@ func TestSetupTimeout(t *testing.T) {
 
 // Writes over the queue's limits fail at once, and those already queued still wait their turn.
 func TestGATTQueueLimit(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		size int
@@ -187,6 +191,7 @@ func TestGATTQueueLimit(t *testing.T) {
 }
 
 func TestWorkerLimit(t *testing.T) {
+	t.Parallel()
 	c := &client{log: logx.Discard()}
 	release := make(chan struct{})
 	for range maxClientWorkers {
@@ -224,6 +229,7 @@ func warnings(logs *logBuffer) int { return strings.Count(logs.String(), "level=
 // once a minute: each warning goes to the log, the Last problem sensor and the log subscribers. A client that
 // has set up still warns every time.
 func TestUnprovedFailuresWarnOnce(t *testing.T) {
+	t.Parallel()
 	var logs logBuffer
 	l := newPipeListener()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.New(&logs, logx.LevelInfo, nil))

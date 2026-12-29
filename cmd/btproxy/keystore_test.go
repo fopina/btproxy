@@ -214,6 +214,8 @@ func TestKeyStoreConfigThenPageSave(t *testing.T) {
 
 // A key from Home Assistant is saved, then the proxy restarts to apply it.
 func TestSetKeyRestarts(t *testing.T) {
+	defer func(d time.Duration) { keyRestartDelay = d }(keyRestartDelay)
+	keyRestartDelay = 10 * time.Millisecond
 	path := filepath.Join(t.TempDir(), "key")
 	a := keyApp(t, "-config", "")
 	restarted := make(chan bool, 1)

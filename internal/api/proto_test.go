@@ -184,6 +184,7 @@ func (sc *protoSchema) check(t *testing.T, m protoMsg, payload []byte) {
 
 // TestProtoMessageIDs checks the message type constants.
 func TestProtoMessageIDs(t *testing.T) {
+	t.Parallel()
 	sc := loadSchema(t)
 	for _, c := range []struct {
 		name string
@@ -268,6 +269,7 @@ func TestProtoMessageIDs(t *testing.T) {
 
 // TestProtoEnums checks the constants taken from the schema's enums.
 func TestProtoEnums(t *testing.T) {
+	t.Parallel()
 	sc := loadSchema(t)
 	for _, c := range []struct {
 		enum, name string
@@ -319,6 +321,7 @@ func TestProtoEnums(t *testing.T) {
 // TestProtoEncoders encodes a sample of every message the proxy sends and checks each value sits in the
 // field api.proto gives that name.
 func TestProtoEncoders(t *testing.T) {
+	t.Parallel()
 	sc := loadSchema(t)
 	base := ble.UUID{Hi: 0x2a19<<32 | 0x1000, Lo: 0x800000805f9b34fb} // on the Bluetooth base: short form
 	custom := ble.UUID{Hi: 0x6e400001b5a34f8d, Lo: 0x0003c8dd2a4d3e49}
@@ -419,6 +422,7 @@ func TestProtoEncoders(t *testing.T) {
 // TestProtoDecoders builds the messages the proxy reads from the field names in api.proto and checks the
 // decoders read them.
 func TestProtoDecoders(t *testing.T) {
+	t.Parallel()
 	sc := loadSchema(t)
 	if major, minor, err := decHello(sc.encode(t, "HelloRequest",
 		map[string]any{"api_version_major": uint64(1), "api_version_minor": uint64(12)})); err != nil || major != 1 || minor != 12 {

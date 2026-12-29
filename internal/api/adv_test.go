@@ -19,6 +19,7 @@ import (
 // TestAdvServices checks the service descriptions against api.proto. Home Assistant builds its calls from what
 // is listed here: the name it looks up, the key it then calls, and the arguments in the order it fills them.
 func TestAdvServices(t *testing.T) {
+	t.Parallel()
 	sc := loadSchema(t)
 	if len(advServices) != 3 {
 		t.Fatalf("%d services, want the component's three", len(advServices))
@@ -42,6 +43,7 @@ func TestAdvServices(t *testing.T) {
 
 // TestAdvServiceKeys checks that every service is found by its own key, and only by it.
 func TestAdvServiceKeys(t *testing.T) {
+	t.Parallel()
 	seen := map[uint32]string{}
 	for _, s := range advServices {
 		k := s.key()
@@ -64,6 +66,7 @@ func TestAdvServiceKeys(t *testing.T) {
 // TestEncAdvEvent checks the event Home Assistant fires for a heard advertisement: the name it subscribes to,
 // the payload as upper case hex, the address in the form the integration compares against its ignore list.
 func TestEncAdvEvent(t *testing.T) {
+	t.Parallel()
 	sc := loadSchema(t)
 	a := ble.Advert{Addr: 0x8C688BE089B5, Data: []byte{0x02, 0x01, 0x06, 0x1a, 0x02, 0xaa, 0xbb}}
 	sc.check(t, protoMsg{name: "HomeassistantActionRequest", want: map[string]any{
@@ -79,6 +82,7 @@ func TestEncAdvEvent(t *testing.T) {
 // TestDecExecuteService checks a call of adv_svc_v1 as Home Assistant sends it: the key, then one argument per
 // declared argument, in order, each typed as the service declares it.
 func TestDecExecuteService(t *testing.T) {
+	t.Parallel()
 	svc := advServices[2]
 	if svc.name != svcAdvV1 {
 		t.Fatalf("service %s, want %s", svc.name, svcAdvV1)
@@ -132,6 +136,7 @@ func TestDecExecuteService(t *testing.T) {
 // packed, which is what a client library that ignores packed=false sends. A partial float is an error: it
 // would otherwise become a company id nobody asked for.
 func TestDecCallArgArrays(t *testing.T) {
+	t.Parallel()
 	var unpacked enc
 	unpacked.fixed32(8, math.Float32bits(1))
 	unpacked.fixed32(8, math.Float32bits(0x1234))
@@ -164,6 +169,7 @@ func TestDecCallArgArrays(t *testing.T) {
 // TestDecAdvPayload checks how a payload is read from a call: hex in either case, with the separators a copied
 // packet or an address comes with, and an error for anything that is not a whole payload.
 func TestDecAdvPayload(t *testing.T) {
+	t.Parallel()
 	want := []byte{0x02, 0x01, 0x06}
 	for _, s := range []string{"020106", "02:01:06", "02-01-06", "02 01 06", "02_01_06"} {
 		got, err := decAdvPayload(s)
@@ -253,6 +259,7 @@ func serviceCall(key uint32, args ...any) []byte {
 // lamp asking for a burst of dozens of packets got one. The burst is duration*repeat = 600 ms either way in
 // the request; only the unit makes it a burst.
 func TestAdvServiceCallUnits(t *testing.T) {
+	t.Parallel()
 	v1 := advServices[2]
 	if v1.name != svcAdvV1 {
 		t.Fatalf("service %s, want %s", v1.name, svcAdvV1)
@@ -334,6 +341,7 @@ func stopped(r *advRadio) <-chan struct{} {
 // The ble_adv events go only to clients that asked for them with SubscribeHomeassistantServicesRequest, as
 // ESPHome sends them.
 func TestAdvEventsOnlyToSubscribers(t *testing.T) {
+	t.Parallel()
 	adv := bleadv.New(bleadv.Config{}, &advRadio{wake: make(chan struct{}, 4)})
 	adv.Setup(0, nil, nil) // armed, as after the integration's first call
 	tc := startServer(t, testAdapter{}, withConfig(Config{Adv: adv}))
@@ -375,6 +383,7 @@ func TestAdvEventsOnlyToSubscribers(t *testing.T) {
 // Numbers no client should send, NaN and the huge, neither panic nor overflow: the burst stays within the
 // scheduler's cap.
 func TestAdvServiceCallClampsNumbers(t *testing.T) {
+	t.Parallel()
 	v1 := advServices[2]
 	radio := &advRadio{wake: make(chan struct{}, 4)}
 	adv := bleadv.New(bleadv.Config{Log: logx.Discard()}, radio)

@@ -56,6 +56,7 @@ func checkParamsResult(t *testing.T, fs []field, code int32) {
 
 // TestConnParamsFeature advertises the feature only for adapters that implement ble.ConnParamsSetter.
 func TestConnParamsFeature(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		a    ble.Adapter
 		want bool
@@ -69,6 +70,7 @@ func TestConnParamsFeature(t *testing.T) {
 }
 
 func TestConnParams(t *testing.T) {
+	t.Parallel()
 	a := newParamsAdapter(nil)
 	tc := startServer(t, a)
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
@@ -86,6 +88,7 @@ func TestConnParams(t *testing.T) {
 }
 
 func TestConnParamsNotConnected(t *testing.T) {
+	t.Parallel()
 	a := newParamsAdapter(nil)
 	tc := startServer(t, a)
 	checkParamsResult(t, tc.setConnParams(24, 40, 0, 500), gattNotConnected)
@@ -95,6 +98,7 @@ func TestConnParamsNotConnected(t *testing.T) {
 }
 
 func TestConnParamsFails(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, newParamsAdapter(errors.New("HCI status 0x12")))
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
 		t.Fatalf("not connected: %+v", r)
@@ -104,6 +108,7 @@ func TestConnParamsFails(t *testing.T) {
 
 // TestConnParamsUnsupported answers a client that ignores the feature flags with an error.
 func TestConnParamsUnsupported(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return &testConn{}, nil }})
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
 		t.Fatalf("not connected: %+v", r)
@@ -142,6 +147,7 @@ var held75 = ble.ConnParams{MinInterval: 6, MaxInterval: 6, Timeout: 400}
 // TestHoldConnParamsOnConnect sets the configured parameters on each new connection: held by a backend that can,
 // asked for once by one that can only set them, and not at all for a device not listed or without the setting.
 func TestHoldConnParamsOnConnect(t *testing.T) {
+	t.Parallel()
 	cfg := Config{ConnParams: &ble.ConnParamsOverride{ConnParams: held75}}
 	h := &holdAdapter{paramsAdapter: newParamsAdapter(nil)}
 	tc := startServer(t, h, withConfig(cfg))
@@ -182,6 +188,7 @@ func TestHoldConnParamsOnConnect(t *testing.T) {
 // The hold is in place before the clients hear of the connection, so that a client asking for its own parameters
 // at once finds the hold and ends it, rather than having them set over by it.
 func TestHoldConnParamsBeforeConnectedResponse(t *testing.T) {
+	t.Parallel()
 	cfg := Config{ConnParams: &ble.ConnParamsOverride{ConnParams: held75}}
 	var connected, early atomic.Bool
 	h := &holdAdapter{paramsAdapter: newParamsAdapter(nil), slow: func() {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/url"
 	"os"
@@ -12,6 +13,22 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+// Tests, and the proxies they start, read a fake netsh: the real one takes a while to start, and what it prints
+// depends on the PC. This is what it prints with Windows' default ranges and nothing excluded.
+func init() {
+	netshShow = func(args ...string) (string, error) {
+		switch strings.Join(args, " ") {
+		case "int ipv4 show excludedportrange protocol=tcp", "int ipv6 show excludedportrange protocol=tcp":
+			return "\nProtocol tcp Port Exclusion Ranges\n\nStart Port    End Port\n----------    --------\n\n" +
+				"* - Administered port exclusions.\n\n", nil
+		case "int ipv4 show dynamicport tcp":
+			return "\nProtocol tcp Dynamic Port Range\n---------------------------------\n" +
+				"Start Port      : 49152\nNumber of Ports : 16384\n\n", nil
+		}
+		return "", errors.New("fake netsh: unexpected arguments " + strings.Join(args, " "))
+	}
+}
 
 func bindErr(errno windows.Errno) error {
 	return &net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", errno)}
@@ -83,6 +100,7 @@ func TestWarnPorts(t *testing.T) {
 // of times (#134). Reserving a block takes an administrator; a socket on 0.0.0.0 with SO_EXCLUSIVEADDRUSE
 // gets the same error for a bind to 127.0.0.1.
 func TestListenRetriesBlockedPort(t *testing.T) {
+	t.Parallel()
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var err error
 		c.Control(func(fd uintptr) {

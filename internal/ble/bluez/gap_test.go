@@ -13,10 +13,10 @@ import (
 
 const fakeKeyboard = fakeAdapter + "/dev_F2_22_26_24_29_82"
 
-// gapOptions has scan gaps every 200 ms that last 100 ms.
+// gapOptions has scan gaps every 100 ms that last 50 ms.
 func gapOptions(opt Options) Options {
 	opt = testOptions(opt)
-	opt.gapEvery, opt.gapLen = 200*time.Millisecond, 100*time.Millisecond
+	opt.gapEvery, opt.gapLen = 100*time.Millisecond, 50*time.Millisecond
 	return opt
 }
 
@@ -57,9 +57,9 @@ func TestGapsWhileAKeyboardIsAway(t *testing.T) {
 	bz.mu.Lock()
 	bz.hid[fakeKeyboard] = true
 	bz.mu.Unlock()
-	time.Sleep(300 * time.Millisecond) // a gap that had begun ends
+	time.Sleep(150 * time.Millisecond) // a gap that had begun ends
 	_, before := bz.calls()
-	time.Sleep(time.Second)
+	time.Sleep(500 * time.Millisecond) // over three gap cycles
 	if _, after := bz.calls(); after != before {
 		t.Errorf("%d gaps with the keyboard connected", after-before)
 	}
@@ -78,7 +78,7 @@ func TestNoGapsWithoutAKeyboard(t *testing.T) {
 	stop, _ := a.Scan(func(ble.Advert) {})
 	defer stop()
 	bletest.WaitFor(t, "running", statusIs(a, ble.ScanRunning, ble.ScanActive))
-	time.Sleep(time.Second)
+	time.Sleep(500 * time.Millisecond) // over three gap cycles
 	if _, stops := bz.calls(); stops != 0 {
 		t.Errorf("%d gaps", stops)
 	}

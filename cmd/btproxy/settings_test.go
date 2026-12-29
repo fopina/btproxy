@@ -412,6 +412,7 @@ func TestSettingsPageReadOnly(t *testing.T) {
 // TestSettingsPageRestart runs the proxy as a child process with the settings page, changes a setting through
 // the page and checks that the proxy restarts with it: the restart itself needs the real binary.
 func TestSettingsPageRestart(t *testing.T) {
+	t.Parallel()
 	cfg := writeSettings(t, `{"friendly-name": "Before"}`)
 	uiAddr := "127.0.0.1:" + freePort(t)
 	p := startProxy(t, []string{"BTPROXY_UI_PASSWORD=pw"}, "-backend", "fake", "-mdns=false", "-name", "proxy",

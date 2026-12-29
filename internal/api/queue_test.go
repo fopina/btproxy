@@ -106,6 +106,7 @@ func TestStalledClient(t *testing.T) {
 // TestStalledClientAdverts fills a stalled client's queue with advertisements: they are dropped, and the
 // client stays until something that cannot be dropped finds the queue full.
 func TestStalledClientAdverts(t *testing.T) {
+	t.Parallel()
 	conn := &stuckConn{entered: make(chan struct{}), closed: make(chan struct{})}
 	c := newClient(&Server{}, conn, logx.Discard())
 	defer c.out.close()
@@ -222,6 +223,7 @@ func (l *flakyListener) Accept() (net.Conn, error) {
 // TestServeRetriesAccept checks that Serve outlives failing accepts and returns only once the listener is
 // closed.
 func TestServeRetriesAccept(t *testing.T) {
+	t.Parallel()
 	l := &flakyListener{pipeListener: newPipeListener(), fails: 5}
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())
 	done := make(chan error, 1)

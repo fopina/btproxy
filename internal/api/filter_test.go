@@ -11,6 +11,7 @@ import (
 // TestAdvFilter checks that the server batches only the advertisements the filter allows and reports the
 // filter in the configuration dump.
 func TestAdvFilter(t *testing.T) {
+	t.Parallel()
 	f, err := ble.ParseAdvFilter("", "AA:BB:CC", false)
 	if err != nil {
 		t.Fatal(err)

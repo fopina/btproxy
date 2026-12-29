@@ -14,6 +14,14 @@ name=btproxy-openwrt-test-$$
 log_tail='logread | tail -20'
 trap stop_router EXIT
 
+# Prints the pid of the running proxy, nothing if none runs.
+btproxy_pid() { run 'pidof btproxy' 2>/dev/null || true; }
+
+# Waits for a restart: one proxy runs, and its pid is not the one given, which was the proxy's before.
+wait_restart() {
+	wait_until 30 "p=\$(pidof btproxy) && [ \"\$p\" != \"$1\" ] && [ \"\${p#* }\" = \"\$p\" ]" || true
+}
+
 boot_router -v "$new:/pkg/new:ro" -v "$old:/pkg/old:ro"
 pkg_update >/dev/null
 newpkg=/pkg/new/btproxy-linux-amd64.$ext
@@ -34,20 +42,20 @@ run 'test -x /usr/bin/btproxy' || fail "no binary"
 run 'test -f /etc/config/btproxy' || fail "no UCI config"
 if run 'command -v bluetoothd >/dev/null'; then fail "bluez-daemon was pulled in"; fi
 run '/etc/init.d/btproxy enabled' || fail "service not enabled"
-sleep 3
 run "test -f /lib/upgrade/keep.d/btproxy" || fail "no sysupgrade list"
 # No adapter here: switch to the fake radio through UCI, which also shows that extra_args works.
 fake='-backend fake -mdns=false -mac 02:00:00:00:00:01'
 run "uci set btproxy.main.extra_args='$fake' && uci commit btproxy && /etc/init.d/btproxy restart"
-sleep 3
+wait_until 30 'pidof btproxy && logread | grep -q "btproxy started"' || true
 run 'pidof btproxy >/dev/null' || fail "service not running"
 run 'logread | grep -q "btproxy started"' || fail "no start in the log"
 run 'logread | grep "btproxy started" | tail -1 | grep -q version=0.0.1' || fail "older build not running"
 
 # UCI turns into flags, and a reload restarts the service with them.
 run "uci set btproxy.main.name=uci-name && uci set btproxy.main.area=Attic && uci commit btproxy"
+pid=$(btproxy_pid)
 run '/etc/init.d/btproxy reload'
-sleep 3
+wait_restart "$pid"
 run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-name uci-name -area Attic"' ||
 	fail "UCI options did not reach the command line: $(run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " "')"
 
@@ -59,16 +67,18 @@ run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-encryption-
 
 run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-bluetoothd-restart"' ||
 	fail "no restart command by default"
+pid=$(btproxy_pid)
 run "uci set btproxy.main.bluetoothd_restart='' && uci commit btproxy && /etc/init.d/btproxy restart"
-sleep 3
+wait_restart "$pid"
 run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-bluetoothd-restart"' &&
 	fail "emptied restart command still passed"
 run "uci set btproxy.main.bluetoothd_restart='/etc/init.d/bluetoothd restart' && uci commit btproxy"
 
 # The backend option reaches the command line, and stays off it when empty.
 run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-backend kernel"' && fail "backend passed without being set"
+pid=$(btproxy_pid)
 run "uci set btproxy.main.backend=kernel && uci commit btproxy && /etc/init.d/btproxy restart"
-sleep 3
+wait_restart "$pid"
 # extra_args comes later and still picks the fake radio, so the proxy runs with no adapter here.
 run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-backend kernel"' ||
 	fail "backend option not passed: $(run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " "')"
@@ -77,31 +87,34 @@ run "uci -q delete btproxy.main.backend; uci commit btproxy"
 # A key file turns on encryption.
 run "(umask 077; echo $(head -c 32 /dev/urandom | base64) > /etc/btproxy.key)" # OpenWrt's busybox has no base64
 run 'echo secret-settings-marker > /etc/btproxy.uipass'
+pid=$(btproxy_pid)
 run '/etc/init.d/btproxy restart'
-sleep 3
+wait_restart "$pid"
 run 'cat /proc/$(pidof btproxy)/cmdline | tr "\0" " " | grep -q -- "-encryption-key-file /etc/btproxy.key"' ||
 	fail "key file not passed"
-run 'logread | grep "btproxy started" | tail -1 | grep -q encryption=true' || fail "not encrypted with a key"
+wait_until 30 'logread | grep "btproxy started" | tail -1 | grep -q encryption=true' || fail "not encrypted with a key"
 
 # Upgrade: settings stay, the new build runs, and a disabled service stays disabled.
 key=$(run 'cat /etc/btproxy.key')
+pid=$(btproxy_pid)
 pkg_install "$newpkg" >/dev/null || fail "upgrade"
-sleep 3
+wait_restart "$pid"
 [ "$(run 'cat /etc/btproxy.key')" = "$key" ] || fail "upgrade changed the key"
 run 'grep -q secret-settings-marker /etc/btproxy.uipass' || fail "upgrade changed the settings page password"
 run 'grep -q connections /etc/btproxy.json' || fail "upgrade changed the settings file"
 [ "$(run 'uci -q get btproxy.main.name')" = uci-name ] || fail "upgrade reset UCI"
 run 'pidof btproxy >/dev/null' || fail "not running after the upgrade"
-run 'logread | grep "btproxy started" | tail -1 | grep -qv version=0.0.1' || fail "older build still running"
+wait_until 30 'logread | grep "btproxy started" | tail -1 | grep -qv version=0.0.1' || fail "older build still running"
 run '/etc/init.d/btproxy enabled' || fail "upgrade disabled the service"
 
 # The service writes the status for the LuCI page, and it goes when the proxy stops.
+wait_until 10 'test -f /var/run/btproxy-status.json' || true
 [ "$(run 'jsonfilter -i /var/run/btproxy-status.json -e "@.status[0].key"')" = Version ] ||
 	fail "no status file: $(run 'cat /var/run/btproxy-status.json')"
 run 'jsonfilter -i /var/run/btproxy-status.json -e "@.scan_failed"' | grep -q false || fail "status file without the figures"
 
 run '/etc/init.d/btproxy stop; /etc/init.d/btproxy disable'
-sleep 2
+wait_until 10 '! test -e /var/run/btproxy-status.json' || true
 if run 'test -e /var/run/btproxy-status.json'; then fail "status file left after stop"; fi
 pkg_install "$oldpkg" >/dev/null 2>&1 || true # downgrades are refused by some versions; only the next line matters
 pkg_install "$newpkg" >/dev/null 2>&1 || true
@@ -147,9 +160,9 @@ run 'test -x /usr/bin/btproxy' || fail "removing the LuCI page removed the proxy
 
 # Removal: the service stops and the binary goes.
 run '/etc/init.d/btproxy enable; /etc/init.d/btproxy start'
-sleep 2
+wait_until 30 'pidof btproxy' || fail "not running before the removal"
 pkg_remove btproxy >/dev/null || fail "remove"
-sleep 2
+wait_until 10 '! pidof btproxy' || true
 if run 'pidof btproxy >/dev/null'; then fail "still running after removal"; fi
 if run 'test -e /usr/bin/btproxy'; then fail "binary left behind"; fi
 if run 'ls /etc/rc.d | grep -q btproxy'; then fail "start link left behind"; fi

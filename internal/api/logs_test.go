@@ -15,6 +15,7 @@ import (
 )
 
 func TestEsphomeLevel(t *testing.T) {
+	t.Parallel()
 	for l, want := range map[logx.Level]int32{
 		logx.LevelError + 4: logError, logx.LevelError: logError, logx.LevelWarn: logWarn, logx.LevelInfo: logInfo,
 		logx.LevelInfo - 1: logDebug, logx.LevelDebug: logDebug, logx.LevelDebug - 4: logVerbose,
@@ -27,6 +28,7 @@ func TestEsphomeLevel(t *testing.T) {
 }
 
 func TestFormatLog(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		level int32
 		line  int
@@ -87,6 +89,7 @@ func (lp *logPeer) next() (int32, string) {
 // TestLogsLevels checks the formatting of records and attributes and each subscriber's level filter, including
 // records below the level of the writer (stderr).
 func TestLogsLevels(t *testing.T) {
+	t.Parallel()
 	logs := &Logs{}
 	var out bytes.Buffer
 	log := logx.New(&out, logx.LevelWarn, logs)
@@ -142,6 +145,7 @@ func (w countWriter) Write(p []byte) (int, error) { w.n.Add(1); return len(p), n
 // TestLogsSlowClient logs to a client that reads nothing: logging must not wait for it, the excess is dropped,
 // and the client hears about the drops once it reads again.
 func TestLogsSlowClient(t *testing.T) {
+	t.Parallel()
 	logs := &Logs{}
 	log := logx.New(io.Discard, logx.LevelInfo, logs)
 	lp := newLogPeer(t, logs, logInfo)
@@ -174,6 +178,7 @@ func TestLogsSlowClient(t *testing.T) {
 // TestLogsDeadClient checks that a failed write to a subscriber does not start a loop of log lines about
 // failed writes, each sent to the same client.
 func TestLogsDeadClient(t *testing.T) {
+	t.Parallel()
 	var n atomic.Int64
 	logs := &Logs{}
 	log := logx.New(countWriter{&n}, logx.LevelDebug, logs)
@@ -193,6 +198,7 @@ func TestLogsDeadClient(t *testing.T) {
 // TestSubscribeLogs subscribes through the API with dump_config and gets the configuration dump, then the
 // server's own log lines.
 func TestSubscribeLogs(t *testing.T) {
+	t.Parallel()
 	logs := &Logs{}
 	tc := startServer(t, testAdapter{}, withConfig(Config{MaxConnections: 2, Logs: logs, Backend: "fake"}),
 		withLog(logx.New(io.Discard, logx.LevelInfo, logs)))

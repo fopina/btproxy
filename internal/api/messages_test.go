@@ -16,6 +16,7 @@ import (
 // TestDecRequestCopiesData checks that write data does not alias the frame it came in: a queued request
 // would otherwise hold the whole frame, and the queue's byte limit counts the data only.
 func TestDecRequestCopiesData(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		typ  uint32
 		data protowire.Number
@@ -43,6 +44,7 @@ func TestDecRequestCopiesData(t *testing.T) {
 // TestEncServicesUUID checks that each attribute carries one UUID form: short_uuid for base UUIDs when the
 // client reads it (API 1.12+), the 128-bit pair otherwise.
 func TestEncServicesUUID(t *testing.T) {
+	t.Parallel()
 	battery := ble.UUID{Hi: 0x180f<<32 | 0x1000, Lo: 0x800000805f9b34fb}
 	custom, _ := ble.ParseUUID("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
 	svcs := []ble.Service{{UUID: battery, Handle: 1}, {UUID: custom, Handle: 0x10}}
@@ -90,6 +92,7 @@ func TestEncServicesUUID(t *testing.T) {
 // TestConnParamsMessages decodes a request with a value beyond 16 bits and encodes a negative error code,
 // which int32 carries as a 10-byte varint.
 func TestConnParamsMessages(t *testing.T) {
+	t.Parallel()
 	var e enc
 	e.uint(1, 0xAABBCCDDEEFF)
 	e.uint(2, 6)
@@ -113,6 +116,7 @@ func TestConnParamsMessages(t *testing.T) {
 // TestAppendRawAdvert checks the one-pass encoding against sub-messages built one by one, for zero fields,
 // negative and positive RSSI and the largest data.
 func TestAppendRawAdvert(t *testing.T) {
+	t.Parallel()
 	ads := []ble.Advert{
 		{Addr: 0xF09E4A123456, AddrType: ble.AddrRandom, RSSI: -67, Data: []byte{2, 1, 6}},
 		{},
@@ -141,6 +145,7 @@ func TestAppendRawAdvert(t *testing.T) {
 // TestAdvertDataCopied reuses an advertisement's data buffer after the callback, as backends may: the batch
 // must keep what the callback saw.
 func TestAdvertDataCopied(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, nil)
 	data := []byte{2, 1, 6}
 	s.onAdvert(ble.Advert{Addr: 1, Data: data})
@@ -155,6 +160,7 @@ func TestAdvertDataCopied(t *testing.T) {
 // TestAdvertBatching checks ESPHome's batching: a full batch goes at once, a partial one advFlushInterval
 // after its first advertisement.
 func TestAdvertBatching(t *testing.T) {
+	t.Parallel()
 	a, b := net.Pipe()
 	defer b.Close()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())

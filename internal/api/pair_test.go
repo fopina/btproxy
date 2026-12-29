@@ -33,6 +33,7 @@ func checkResult(t *testing.T, fs []field, ok bool, code int32) {
 }
 
 func TestPair(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return &testConn{}, nil }})
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
 		t.Fatalf("not connected: %+v", r)
@@ -42,12 +43,14 @@ func TestPair(t *testing.T) {
 }
 
 func TestPairNotConnected(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	tc.deviceRequest(reqPair)
 	checkResult(t, tc.expect(msgBTDevicePairingResponse), false, gattNotConnected)
 }
 
 func TestPairFails(t *testing.T) {
+	t.Parallel()
 	tconn := &testConn{pairErr: errors.New("authentication failed")}
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return tconn, nil }})
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
@@ -61,6 +64,7 @@ func TestPairFails(t *testing.T) {
 // and the slot must be free afterwards. expect skips other messages, so a disconnection sent first would be
 // skipped and the second expect would time out.
 func TestUnpairConnected(t *testing.T) {
+	t.Parallel()
 	var unpaired atomic.Uint64
 	tc := startServer(t, testAdapter{
 		connect: func(ble.Events) (ble.Conn, error) { return &testConn{}, nil },
@@ -85,6 +89,7 @@ func TestUnpairConnected(t *testing.T) {
 
 // TestUnpairNotConnected unpairs a device without a connection, which ESPHome allows.
 func TestUnpairNotConnected(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	tc.deviceRequest(reqUnpair)
 	checkResult(t, tc.expect(msgBTDeviceUnpairingResponse), true, 0)
@@ -92,6 +97,7 @@ func TestUnpairNotConnected(t *testing.T) {
 
 // TestUnpairFails reports a backend failure; a connection the request found is dropped all the same.
 func TestUnpairFails(t *testing.T) {
+	t.Parallel()
 	tconn := &testConn{stuck: make(chan struct{})}
 	tc := startServer(t, testAdapter{
 		connect: func(ble.Events) (ble.Conn, error) { return tconn, nil },
