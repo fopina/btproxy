@@ -80,6 +80,56 @@ func main() {
 // run serves the proxy until it stops.
 func (a *app) run() {
 	log := a.log
+	c := a.loadRunConfig()
+	macs := map[string]string{}
+	served := make(chan error, len(c.nodes))
+	for i, n := range c.nodes {
+		a.startNode(c, i, n, macs, served)
+	}
+	if c.updr != nil {
+		c.updr.onChange = func() {
+			for _, s := range a.servers() {
+				s.PushStates()
+			}
+		}
+		go c.updr.run(nil) // until the process ends
+	}
+	if err := a.startUI(a.str("ui"), c.uiPassword, tokenLogin); err != nil {
+		fatal(log, "settings page", "err", err)
+	}
+	if addr := a.str("metrics"); addr != "" {
+		if err := a.startMetrics(addr, c.backend); err != nil {
+			log.Error("metrics not served", "listen", addr, "err", err) // optional: the proxy serves on
+		}
+	}
+	if path := a.str("status-file"); path != "" {
+		a.startStatusFile(path)
+	}
+	go a.stopOnSignal()
+	startTray(a)
+	fatal(log, "serve", "err", <-served)
+}
+
+// runConfig is what run derives from the flags and settings before it starts the nodes.
+type runConfig struct {
+	uiPassword string
+	mode       ble.ScanMode
+	key        []byte
+	setKey     func([]byte) error
+	advFilter  *ble.AdvFilter
+	cparams    *ble.ConnParamsOverride
+	backend    string
+	newAdapter func(adapter string, log *logx.Logger) (ble.Adapter, error)
+	nodes      []node
+	updates    api.UpdateSource // nil leaves the update entity out
+	updr       *updater
+	btMAC      uint64
+}
+
+// loadRunConfig checks the flags and settings and prepares what the nodes share. A value that cannot be used
+// stops the proxy. It also takes the single-instance lock and starts the port check, in the order run did.
+func (a *app) loadRunConfig() runConfig {
+	log := a.log
 	if a.configErr != nil {
 		log.Error("settings file", "path", a.configPath, "err", a.configErr)
 	}
@@ -163,117 +213,103 @@ func (a *app) run() {
 	if err != nil {
 		fatal(log, "bt-mac", "err", err)
 	}
-	macs := map[string]string{}
-	served := make(chan error, len(nodes))
-	for i, n := range nodes {
-		adapter, slots, err := openNode(n, newAdapter, a.integer("connections"), log)
-		if err != nil && i > 0 {
-			// A missing extra adapter must not take the others down; restart the proxy once it is back.
-			log.Error("open adapter, not serving it", "adapter", n.adapter, "err", err)
-			continue
-		} else if err != nil {
-			fatal(log, "open adapter", "adapter", n.adapter, "err", err)
-		}
-		m := a.str("mac")
-		if i > 0 {
-			m = ble.FormatMAC(adapter.MAC()) // the first keeps the unique id it had with one adapter
-		} else if m == "" {
-			m = hostMAC(adapter)
-		}
-		if other, dup := macs[m]; dup {
-			fatal(log, "two adapters with the same MAC", "mac", m, "adapters", other+","+n.adapter)
-		}
-		macs[m] = n.adapter
-		nodeParams := cparams
-		if _, ok := ble.CanSetConnParams(adapter); !ok && nodeParams != nil {
-			log.Warn("-conn-interval is set, but this backend cannot change connection parameters here",
-				"adapter", n.adapter)
-			nodeParams = nil
-		}
-		var bt uint64 // reported instead of the adapter's address
-		switch {
-		case i == 0:
-			bt = btMAC // like -mac, the first only; further adapters report their own
-			if bt == 0 && adapter.MAC() == 0 {
-				log.Warn("adapter has no Bluetooth address; set -bt-mac, as Home Assistant tells proxies apart by it",
-					"adapter", n.adapter)
-			}
-		case adapter.MAC() == 0:
-			log.Warn("extra adapter has no Bluetooth address, and -bt-mac sets the first adapter's only; "+
-				"its address is also its unique id, so a second such adapter stops the proxy", "adapter", n.adapter)
-		}
+	return runConfig{
+		uiPassword: uiPassword, mode: mode, key: key, setKey: setKey, advFilter: advFilter, cparams: cparams,
+		backend: backend, newAdapter: newAdapter, nodes: nodes, updates: updates, updr: updr, btMAC: btMAC,
+	}
+}
 
-		// serve starts the API on l. A blocked port leaves it to a goroutine that waits for the port, while
-		// the other nodes, the settings page and the tray come up and say why the API is missing.
-		serve := func(l net.Listener) {
-			if key == nil && !loopbackAddr(l.Addr().String()) {
-				log.Warn(notEncryptedWarning, "listen", l.Addr().String())
-			}
-			log.Info("btproxy started", "version", version, "listen", l.Addr().String(), "name", n.name,
-				"adapter", n.adapter, "bt_mac", ble.FormatMAC(cmp.Or(bt, adapter.MAC())), "connections", slots, "encryption", key != nil)
-			if a.boolean("mdns") {
-				if r := startMDNS(log, n.name, n.friendly, m, l.Addr().(*net.TCPAddr).Port, a.str("mdns-iface"), key != nil); r != nil {
-					a.mu.Lock()
-					a.responders = append(a.responders, r)
-					a.mu.Unlock()
-				}
-			}
-			nlog := log
-			if len(nodes) > 1 {
-				nlog = log.With("node", n.name)
-			}
-			adv := startAdv(nlog, adapter, a.boolean("ble-adv"), len(key) > 0)
-			srv := api.NewServer(api.Config{
-				Name: n.name, FriendlyName: n.friendly, MAC: m, BTMAC: bt, SuggestedArea: a.str("area"),
-				Version: esphomeVersion, ProjectVersion: version, MaxConnections: slots, ScanMode: mode,
-				Logs: a.logs, Backend: backend, Adapter: n.adapter,
-				EncryptionKey: key, SetKey: setKey, AdvFilter: advFilter, Adv: adv, ConnParams: nodeParams,
-				Update:       updates,
-				Restart:      func() { a.stop("restart requested through the API", true) },
-				HideControls: !a.boolean("ha-controls"),
-				LastProblem: func() string {
-					line, _ := a.problems.lastProblem()
-					return line
-				},
-			}, adapter, nlog)
-			a.addNode(i, n.name, adapter, l, srv)
-			go func() { served <- srv.Serve(l) }()
+// startNode opens the adapter of node n, the i-th planned, and serves the API for it. macs holds the MACs of
+// the nodes started so far; served gets the result of the node's Serve. A failure to open an extra adapter
+// only skips that node.
+func (a *app) startNode(c runConfig, i int, n node, macs map[string]string, served chan<- error) {
+	log := a.log
+	key := c.key
+	adapter, slots, err := openNode(n, c.newAdapter, a.integer("connections"), log)
+	if err != nil && i > 0 {
+		// A missing extra adapter must not take the others down; restart the proxy once it is back.
+		log.Error("open adapter, not serving it", "adapter", n.adapter, "err", err)
+		return
+	} else if err != nil {
+		fatal(log, "open adapter", "adapter", n.adapter, "err", err)
+	}
+	m := a.str("mac")
+	if i > 0 {
+		m = ble.FormatMAC(adapter.MAC()) // the first keeps the unique id it had with one adapter
+	} else if m == "" {
+		m = hostMAC(adapter)
+	}
+	if other, dup := macs[m]; dup {
+		fatal(log, "two adapters with the same MAC", "mac", m, "adapters", other+","+n.adapter)
+	}
+	macs[m] = n.adapter
+	nodeParams := c.cparams
+	if _, ok := ble.CanSetConnParams(adapter); !ok && nodeParams != nil {
+		log.Warn("-conn-interval is set, but this backend cannot change connection parameters here",
+			"adapter", n.adapter)
+		nodeParams = nil
+	}
+	var bt uint64 // reported instead of the adapter's address
+	switch {
+	case i == 0:
+		bt = c.btMAC // like -mac, the first only; further adapters report their own
+		if bt == 0 && adapter.MAC() == 0 {
+			log.Warn("adapter has no Bluetooth address; set -bt-mac, as Home Assistant tells proxies apart by it",
+				"adapter", n.adapter)
 		}
-		switch l, err := net.Listen("tcp", n.listen); {
-		case err == nil:
-			serve(l)
-		case listenRetryable(err):
-			go func() { serve(a.listenBlocked(n.name, n.listen, err)) }()
-		default:
-			args := []any{"adapter", n.adapter, "err", err}
-			if hint := listenHint(err, n.listen); hint != "" {
-				args = append(args, "hint", hint)
+	case adapter.MAC() == 0:
+		log.Warn("extra adapter has no Bluetooth address, and -bt-mac sets the first adapter's only; "+
+			"its address is also its unique id, so a second such adapter stops the proxy", "adapter", n.adapter)
+	}
+
+	// serve starts the API on l. A blocked port leaves it to a goroutine that waits for the port, while
+	// the other nodes, the settings page and the tray come up and say why the API is missing.
+	serve := func(l net.Listener) {
+		if key == nil && !loopbackAddr(l.Addr().String()) {
+			log.Warn(notEncryptedWarning, "listen", l.Addr().String())
+		}
+		log.Info("btproxy started", "version", version, "listen", l.Addr().String(), "name", n.name,
+			"adapter", n.adapter, "bt_mac", ble.FormatMAC(cmp.Or(bt, adapter.MAC())), "connections", slots, "encryption", key != nil)
+		if a.boolean("mdns") {
+			if r := startMDNS(log, n.name, n.friendly, m, l.Addr().(*net.TCPAddr).Port, a.str("mdns-iface"), key != nil); r != nil {
+				a.mu.Lock()
+				a.responders = append(a.responders, r)
+				a.mu.Unlock()
 			}
-			fatal(log, "listen", args...)
 		}
-	}
-	if updr != nil {
-		updr.onChange = func() {
-			for _, s := range a.servers() {
-				s.PushStates()
-			}
+		nlog := log
+		if len(c.nodes) > 1 {
+			nlog = log.With("node", n.name)
 		}
-		go updr.run(nil) // until the process ends
+		adv := startAdv(nlog, adapter, a.boolean("ble-adv"), len(key) > 0)
+		srv := api.NewServer(api.Config{
+			Name: n.name, FriendlyName: n.friendly, MAC: m, BTMAC: bt, SuggestedArea: a.str("area"),
+			Version: esphomeVersion, ProjectVersion: version, MaxConnections: slots, ScanMode: c.mode,
+			Logs: a.logs, Backend: c.backend, Adapter: n.adapter,
+			EncryptionKey: key, SetKey: c.setKey, AdvFilter: c.advFilter, Adv: adv, ConnParams: nodeParams,
+			Update:       c.updates,
+			Restart:      func() { a.stop("restart requested through the API", true) },
+			HideControls: !a.boolean("ha-controls"),
+			LastProblem: func() string {
+				line, _ := a.problems.lastProblem()
+				return line
+			},
+		}, adapter, nlog)
+		a.addNode(i, n.name, adapter, l, srv)
+		go func() { served <- srv.Serve(l) }()
 	}
-	if err := a.startUI(a.str("ui"), uiPassword, tokenLogin); err != nil {
-		fatal(log, "settings page", "err", err)
-	}
-	if addr := a.str("metrics"); addr != "" {
-		if err := a.startMetrics(addr, backend); err != nil {
-			log.Error("metrics not served", "listen", addr, "err", err) // optional: the proxy serves on
+	switch l, err := net.Listen("tcp", n.listen); {
+	case err == nil:
+		serve(l)
+	case listenRetryable(err):
+		go func() { serve(a.listenBlocked(n.name, n.listen, err)) }()
+	default:
+		args := []any{"adapter", n.adapter, "err", err}
+		if hint := listenHint(err, n.listen); hint != "" {
+			args = append(args, "hint", hint)
 		}
+		fatal(log, "listen", args...)
 	}
-	if path := a.str("status-file"); path != "" {
-		a.startStatusFile(path)
-	}
-	go a.stopOnSignal()
-	startTray(a)
-	fatal(log, "serve", "err", <-served)
 }
 
 // startMDNS advertises the API like an ESPHome device. A failure only disables discovery and returns nil.
