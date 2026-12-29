@@ -146,6 +146,8 @@ jobs:
           exit "$failed"
       - name: OpenWrt packages
         run: |
+          # Made here, or the container that builds the OpenWrt packages creates out/ owned by root.
+          mkdir -p out/openwrt out/linux
           contrib/openwrt/package-all.sh 0.0.1 out/openwrt/old amd64=bin/amd64-old
           contrib/openwrt/package-all.sh 0.0.2 out/openwrt/new amd64=bin/amd64-new mipsle=bin/mipsle-new \
             amd64-nobluez=bin/amd64-nobluez-new
