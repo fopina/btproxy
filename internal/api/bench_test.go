@@ -77,3 +77,12 @@ func BenchmarkDecRequest(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkEncAdvEvent measures encoding the ble_adv event for a 31-byte advertisement.
+func BenchmarkEncAdvEvent(b *testing.B) {
+	a := ble.Advert{Addr: 0xF09E4A123400, Data: make([]byte, 31)}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = encAdvEvent(a)
+	}
+}
