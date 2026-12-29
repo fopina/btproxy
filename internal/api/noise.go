@@ -85,10 +85,13 @@ func noiseReject(reason string) []byte {
 	return appendNoiseFrame(nil, append([]byte{0x01}, reason...))
 }
 
-// noiseCipher is a Noise CipherState: ChaCha20-Poly1305 with a 64-bit counter nonce.
+// noiseCipher is a Noise CipherState: ChaCha20-Poly1305 with a 64-bit counter nonce. Each one has a single
+// user, the handshake, the client's reader or its writer, so it can keep the nonce buffer: built on the stack,
+// the nonce escaped through the AEAD interface and cost an allocation per frame.
 type noiseCipher struct {
-	aead cipher.AEAD
-	n    uint64
+	aead  cipher.AEAD
+	n     uint64
+	nonce [chacha20poly1305.NonceSize]byte
 }
 
 func newNoiseCipher(k []byte) *noiseCipher {
@@ -99,19 +102,19 @@ func newNoiseCipher(k []byte) *noiseCipher {
 	return &noiseCipher{aead: aead}
 }
 
-func (c *noiseCipher) nonce() []byte {
-	var nonce [chacha20poly1305.NonceSize]byte
-	binary.LittleEndian.PutUint64(nonce[4:], c.n)
+// next returns the nonce for the next frame. The first four bytes stay zero.
+func (c *noiseCipher) next() []byte {
+	binary.LittleEndian.PutUint64(c.nonce[4:], c.n)
 	c.n++
-	return nonce[:]
+	return c.nonce[:]
 }
 
 func (c *noiseCipher) seal(dst, ad, plain []byte) []byte {
-	return c.aead.Seal(dst, c.nonce(), plain, ad)
+	return c.aead.Seal(dst, c.next(), plain, ad)
 }
 
 func (c *noiseCipher) open(dst, ad, ct []byte) ([]byte, error) {
-	return c.aead.Open(dst, c.nonce(), ct, ad)
+	return c.aead.Open(dst, c.next(), ct, ad)
 }
 
 // noiseSymmetric is the Noise SymmetricState during the handshake.
