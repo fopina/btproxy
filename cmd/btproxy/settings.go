@@ -106,7 +106,7 @@ func settingsTable() []setting {
 			doc:  "let Home Assistant set the key; see [Encryption](#encryption)"},
 		{name: "backend", def: defaultBackend,
 			usage: "Bluetooth backend: auto (kernel, or bluez while bluetoothd runs), kernel or bluez on Linux, winrt on Windows, or fake",
-			doc:   "`auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends)", docDefault: "`auto`, `winrt` on Windows"},
+			doc:   "`auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends)", docDefault: "`auto`, `winrt` on Windows, `kernel` in `nobluez` builds"},
 		{name: "connections", def: 3, usage: "maximum simultaneous peripheral connections",
 			section: "Bluetooth", label: "Connection slots", check: checkConnections, doc: "connection slots per adapter"},
 		{name: "scan-mode", def: "active",

@@ -20,7 +20,7 @@ the long term key has to match.
 
 | | Windows registry | BlueZ `info` file | btproxy kernel backend |
 |---|---|---|---|
-| Where | `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys\<adapter>\<device>` | `/var/lib/bluetooth/<adapter>/<device>/info` | `-bond-dir` (`/var/lib/btproxy` under the systemd unit), `bonds-<adapter>.json`, `ltks` |
+| Where | `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys\<adapter>\<device>` | `/var/lib/bluetooth/<adapter>/<device>/info` | `-bond-dir` (`/etc/btproxy` by default, `/var/lib/btproxy` under [contrib/systemd/btproxy.service](../contrib/systemd/btproxy.service)), `bonds-<adapter>.json`, `ltks` |
 | Key | `LTK`, 16 bytes | `[LongTermKey]` `Key=`, 32 hex digits | bytes 20-35 |
 | EDIV | `EDIV`, DWORD | `EDiv=`, decimal | bytes 10-11, little-endian |
 | Rand | `ERand`, QWORD | `Rand=`, decimal | bytes 12-19, little-endian |

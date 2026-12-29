@@ -77,7 +77,7 @@ still the better choice.
 
 ### Can a USB Bluetooth dongle on a router be a proxy?
 
-Yes, if the kernel has a driver for the dongle. The tested setup is an RTL8761B stick on OpenWrt 23.05; [Deploy](#deploy) lists
+Yes, if the kernel has a driver for the dongle. The tested setup is an RTL8761B stick on OpenWrt 23.05 and 25.12; [Deploy](#deploy) lists
 the packages. Expect some failed connects with the stick next to the router's 2.4 GHz radio.
 
 ### Does it run on a Windows PC?
@@ -129,7 +129,7 @@ opkg install btproxy
 
 - Upgrade with `apk update && apk upgrade btproxy` or `opkg update && opkg upgrade btproxy`. The feed holds only
   the latest release, and also has `luci-app-btproxy`.
-- Tested on a 23.05 router, and in OpenWrt 23.05, 24.10 and 25.12 containers.
+- Tested on a router on 23.05 and then 25.12, and in OpenWrt 23.05, 24.10 and 25.12 containers.
 - Adding the key trusts it for every package on the router, not only for btproxy, and OpenWrt has no way to revoke
   it. If you would rather not, install from a package file instead.
 
@@ -380,7 +380,7 @@ Home Assistant discovers it over mDNS. Otherwise add it by hand: Add integration
 | `-metrics` | | Prometheus metrics address, see [Metrics](#metrics) |
 | `-encryption-key`, `-encryption-key-file` | | see [Encryption](#encryption); also `$BTPROXY_ENCRYPTION_KEY` |
 | `-encryption-provision` | `false` | let Home Assistant set the key; see [Encryption](#encryption) |
-| `-backend` | `auto`, `winrt` on Windows | `auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends) |
+| `-backend` | `auto`, `winrt` on Windows, `kernel` in `nobluez` builds | `auto`, `kernel`, `bluez`, `winrt` or `fake`; see [Backends](#backends) |
 | `-connections` | `3` | connection slots per adapter |
 | `-scan-mode` | `active` | `active` or `passive` |
 | `-adv-allow`, `-adv-deny`, `-adv-deny-random` | | see [Advertisement filter](#advertisement-filter) |
@@ -427,7 +427,7 @@ On Linux, the default `-backend auto` picks one at start and logs why:
 container. A `bluetoothd` that starts after the proxy is not stopped: the proxy logs an error within a minute, and
 needs a restart to change backend. The OpenWrt init script and the systemd unit start the proxy after `bluetoothd`.
 
-The kernel backend has run as root on the router under Status and on a Raspberry Pi 3's built-in adapter, with the
+The kernel backend has run as root on the OpenWrt test router named at the top and on a Raspberry Pi 3's built-in adapter, with the
 shipped systemd unit on the Pi.
 
 - Tried with Home Assistant and two devices (a Tion Breezer 4S and a PAX Calima): scanning, connecting, GATT reads,
@@ -477,8 +477,13 @@ Linux only: Windows has one Bluetooth adapter.
 ## Settings page
 
 `-config FILE` is a flat JSON object of flag values, such as `{"friendly-name": "Garage", "connections": 3}`,
-read at start. Command-line flags override it; a bad entry is logged and the rest apply. A file that cannot be
-read or parsed stops the proxy, since it may hold the encryption key.
+read at start. It holds only the settings the settings page shows (including the read-only `-bluetoothd-restart`
+and `-bond-dir`); any other name is logged as an unknown setting. `-backend`, `-ha-controls`, `-status-file`,
+`-ui`, `-ui-password`, `-ui-password-file`, `-encryption-key-file` and `-config` itself, and the Windows-only
+`-tray`, `-log-file`, `-service`, `-service-user` and `-setup`, go on the command line only. Start with Windows
+passes no flags, so on Windows those need the [service](#windows-service) or a command line of your own.
+Command-line flags override the file; a bad entry is logged and the rest apply. A file that cannot be read or
+parsed stops the proxy, since it may hold the encryption key.
 
 `-ui ADDRESS` (such as `:8080`) serves the status (clients, connections, advertisement rate, scanner state, last
 warning or error) and a form for the settings relevant to the backend. Settings given on the command line show
@@ -503,11 +508,12 @@ btproxy stops. It is for what cannot reach the settings page, such as the LuCI p
 feeds with `/var/run/btproxy-status.json`, and scripts. Only the user btproxy runs as can read it.
 
 ```json
-{"updated":1764439200,"clients":1,"connections":0,"advert_rate":42.5,"scan_failed":false,
- "status":[{"key":"Version","value":"0.7.4"},{"key":"Home Assistant","value":"1 client connected"},...]}
+{"updated":1764439200,"version":"0.12.0","clients":1,"connections":0,"advert_rate":42.5,"scan_failed":false,
+ "status":[{"key":"Version","value":"0.12.0"},{"key":"Home Assistant","value":"1 client connected"},...]}
 ```
 
 `updated` is in Unix seconds: a file more than a few seconds old belongs to a btproxy that hung or was killed.
+`version` is left out by a build without a version.
 `status` holds the settings page's lines, in its order, as text.
 
 The server is a minimal HTTP/1.1 implementation (`net/http` would add about 4 MB; this adds 64 KB, with or
@@ -546,7 +552,8 @@ scrape_configs:
 ## Windows
 
 Windows 11 (tested) and Windows 10 2004+ (untested), pure Go over WinRT. Uses the default adapter, which must support LE and the central
-role; `-adapter`, `-bond-dir`, `-agent`, `-stall-timeout`, `-bluetoothd-restart`, `-usb-reset` and `-raw-adverts` have no effect.
+role; `-adapter`, `-bond-dir`, `-agent`, `-stall-timeout`, `-bluetoothd-restart`, `-usb-reset`, `-raw-adverts`,
+`-avoid-wifi` (still checked) and `-ble-adv` (kernel backend only) have no effect.
 
 - Tray menu: status, Install... ([Installing](#installing)), Start with Windows, Run as a service, Settings..., Open log,
   Quit. Quit, logoff and shutdown
@@ -674,8 +681,8 @@ connection parameters and sleep.
 
 ### Scheduled task
 
-An alternative to the service, and the setup the passive scanning report above comes from
-([#15](https://github.com/yuzi-co/btproxy/issues/15)): a task that starts btproxy at boot as SYSTEM.
+An alternative to the service: a task that starts btproxy at boot as SYSTEM. A user reported passive scanning
+working this way, in session 0, on Windows 11 with v0.7.4 ([#15](https://github.com/yuzi-co/btproxy/issues/15)).
 
 In an elevated PowerShell, with `btproxy.exe` in the current directory:
 
