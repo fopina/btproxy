@@ -394,14 +394,21 @@ func (a *Adapter) received(args *advertisement.BluetoothLEAdvertisementReceivedE
 	if t, err := args.GetBluetoothAddressType(); err == nil && t == bluetooth.BluetoothAddressTypeRandom {
 		at = ble.AddrRandom
 	}
-	var buf [ble.MaxAdvert]byte
+	buf := advBufs.Get().(*[ble.MaxAdvert]byte)
 	data := buf[:0]
 	if adv, err := args.GetAdvertisement(); err == nil && adv != nil {
 		data = appendSections(data, adv)
 		adv.Release()
 	}
 	a.deliver(ble.Advert{Addr: addr, AddrType: at, RSSI: rssi, Data: data})
+	advBufs.Put(buf)
 }
+
+// advBufs holds the buffers received builds advertisements in. A buffer on the stack escaped through the
+// callback and cost an allocation per advertisement; reusing one is allowed because ble.Advert's data is only
+// valid during the callback. A pool rather than one buffer per adapter, because nothing promises that WinRT
+// runs one handler at a time.
+var advBufs = sync.Pool{New: func() any { return new([ble.MaxAdvert]byte) }}
 
 // deliver passes an advertisement on, unless it is empty. Windows reports a scan response as an entry of its own
 // in active mode, and an empty one tells Home Assistant nothing: the device's advertisements arrive anyway.

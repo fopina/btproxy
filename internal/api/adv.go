@@ -10,6 +10,7 @@ import (
 
 	"github.com/yuzi-co/btproxy/internal/ble"
 	"github.com/yuzi-co/btproxy/internal/bleadv"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // Home Assistant's ha-ble-adv integration drives lamps, fans and switches by having a Bluetooth proxy
@@ -301,16 +302,28 @@ func (c *client) advertise(adv *bleadv.Transmitter, raw string, interval time.Du
 // yet, and nothing the proxy has just advertised itself, which is how a lamp's own advertisement, heard back,
 // does not become the next thing the integration acts on.
 func (s *Server) fireAdvEvent(a ble.Advert) {
+	if ev := s.advEvent(a); ev != nil {
+		s.fanOut(func(c *client) { c.sendAdvEvent(ev) })
+	}
+}
+
+// advEvent returns the event fireAdvEvent sends for a, nil if none is due. onAdvert takes it apart from the
+// sending so that one hold of the server's lock covers both the event and the advertisement batch.
+func (s *Server) advEvent(a ble.Advert) []byte {
 	adv := s.adv
 	if adv == nil || !adv.Armed() || !adv.Allow(a) {
-		return
+		return nil
 	}
-	ev := encAdvEvent(a)
-	s.fanOut(func(c *client) {
-		if c.setUp() && c.servicesSubscribed {
-			c.send(msgHomeassistantActionRequest, ev)
-		}
-	})
+	return encAdvEvent(a)
+}
+
+// sendAdvEvent queues an event from advEvent for c, if c asked for them. Like an advertisement batch it may be
+// dropped: a flood of advertisements while Home Assistant reads slowly loses events rather than the
+// connection. Called with Server.mu held.
+func (c *client) sendAdvEvent(ev []byte) {
+	if c.setUp() && c.servicesSubscribed {
+		c.sendDroppable(msgHomeassistantActionRequest, ev)
+	}
 }
 
 // subscribeHAServices handles SubscribeHomeassistantServicesRequest, the client asking for the events the
@@ -327,20 +340,54 @@ func (c *client) subscribeHAServices(Frame) bool {
 // encAdvEvent encodes HomeassistantActionRequest for an advertisement heard: the event the integration
 // decodes, with the payload as upper case hex and the address it came from in the form it compares against its
 // ignore list.
+// It runs for every advertisement forwarded, so it encodes straight into one buffer of the exact size, which
+// is what the enc helpers would produce field by field.
 func encAdvEvent(a ble.Advert) []byte {
-	var m enc
-	m.str(1, advEventService)
-	for _, kv := range [2][2]string{
-		{"raw", strings.ToUpper(hex.EncodeToString(a.Data))},
-		{"orig", ble.FormatMAC(a.Addr)},
-	} {
-		var e enc
-		e.str(1, kv[0])
-		e.str(2, kv[1])
-		m.msg(2, e.b)
+	const (
+		rawKey, origKey = "raw", "orig"
+		macLen          = len("AA:BB:CC:DD:EE:FF")
+	)
+	rawLen := hex.EncodedLen(len(a.Data))
+	rawMap := protowire.SizeTag(1) + protowire.SizeBytes(len(rawKey))
+	if rawLen > 0 { // enc leaves an empty string out
+		rawMap += protowire.SizeTag(2) + protowire.SizeBytes(rawLen)
 	}
-	m.bool(5, true) // is_event: Home Assistant fires the bus event instead of calling a service
-	return m.b
+	origMap := protowire.SizeTag(1) + protowire.SizeBytes(len(origKey)) + protowire.SizeTag(2) +
+		protowire.SizeBytes(macLen)
+	size := protowire.SizeTag(1) + protowire.SizeBytes(len(advEventService)) +
+		2*protowire.SizeTag(2) + protowire.SizeBytes(rawMap) + protowire.SizeBytes(origMap) +
+		protowire.SizeTag(5) + protowire.SizeVarint(1)
+
+	b := make([]byte, 0, size)
+	b = protowire.AppendTag(b, 1, protowire.BytesType)
+	b = protowire.AppendString(b, advEventService)
+
+	b = protowire.AppendTag(b, 2, protowire.BytesType)
+	b = protowire.AppendVarint(b, uint64(rawMap))
+	b = protowire.AppendTag(b, 1, protowire.BytesType)
+	b = protowire.AppendString(b, rawKey)
+	if rawLen > 0 {
+		b = protowire.AppendTag(b, 2, protowire.BytesType)
+		b = protowire.AppendVarint(b, uint64(rawLen))
+		start := len(b)
+		b = hex.AppendEncode(b, a.Data)
+		for i := start; i < len(b); i++ {
+			if c := b[i]; c >= 'a' { // upper case, as the integration expects
+				b[i] = c - 'a' + 'A'
+			}
+		}
+	}
+
+	b = protowire.AppendTag(b, 2, protowire.BytesType)
+	b = protowire.AppendVarint(b, uint64(origMap))
+	b = protowire.AppendTag(b, 1, protowire.BytesType)
+	b = protowire.AppendString(b, origKey)
+	b = protowire.AppendTag(b, 2, protowire.BytesType)
+	b = protowire.AppendVarint(b, uint64(macLen))
+	b = ble.AppendMAC(b, a.Addr)
+
+	b = protowire.AppendTag(b, 5, protowire.VarintType)
+	return protowire.AppendVarint(b, 1) // is_event: Home Assistant fires the bus event instead of calling a service
 }
 
 // decAdvPayload decodes a payload as the services carry it: hex, upper or lower case, with or without the

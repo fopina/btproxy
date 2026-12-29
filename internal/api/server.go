@@ -368,16 +368,23 @@ func (s *Server) updateScan() {
 
 // onAdvert encodes an advertisement into the batch being collected, copying its data, which is only valid
 // during the call. The ble_adv event goes out first, on its own terms: it is for another integration, and the
-// filter below is not what decides it. Advertisements the filter drops stop here, before the lock. The adapter
-// has counted them by then, so its stall watchdog and raw advertisement checks see every advertisement,
-// filtered or not.
+// filter below is not what decides it, though one hold of the lock covers both. Advertisements the filter
+// drops, with no event due, stop here, before the lock. The adapter has counted them by then, so its stall
+// watchdog and raw advertisement checks see every advertisement, filtered or not.
 func (s *Server) onAdvert(a ble.Advert) {
-	s.fireAdvEvent(a)
-	if !s.cfg.AdvFilter.Allow(a) {
+	ev := s.advEvent(a)
+	keep := s.cfg.AdvFilter.Allow(a)
+	if ev == nil && !keep {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ev != nil {
+		s.eachClient(func(c *client) { c.sendAdvEvent(ev) })
+	}
+	if !keep {
+		return
+	}
 	if s.pending == nil {
 		s.pending = make([]byte, 0, advBatchSize*advEntrySize)
 	}
