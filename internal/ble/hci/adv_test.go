@@ -363,3 +363,29 @@ func TestDecoderNoRSSI(t *testing.T) {
 		t.Fatalf("scan response: %+v", got)
 	}
 }
+
+// next is when the oldest held advertisement is due, and zero with none held, so Run sleeps until a packet comes.
+func TestDecoderNext(t *testing.T) {
+	var got []ble.Advert
+	d := decoder{emit: keep(&got), active: true}
+	now := time.Unix(1000, 0)
+	if !d.next().IsZero() {
+		t.Fatal("deadline with nothing held")
+	}
+	d.event(unhex(t, evAdvInd), now)
+	d.event(unhex(t, evExtAdvInd), now.Add(50*time.Millisecond))
+	if n := d.next(); !n.Equal(now.Add(holdFor)) {
+		t.Fatalf("next %v, want %v", n, now.Add(holdFor))
+	}
+	d.expire(d.next())
+	if len(got) != 1 {
+		t.Fatalf("released at the first deadline: %+v", got)
+	}
+	if n := d.next(); !n.Equal(now.Add(50*time.Millisecond + holdFor)) {
+		t.Fatalf("next %v after the first release", n)
+	}
+	d.expire(d.next())
+	if len(got) != 2 || !d.next().IsZero() {
+		t.Fatalf("released %d, next %v", len(got), d.next())
+	}
+}

@@ -244,8 +244,23 @@ func (d *decoder) release(h *held) {
 	d.emit(h.ad)
 }
 
+// next is when expire next has an advertisement to release, or zero when nothing is held. Fragments need no
+// timer: inFragment ages them when the device's next report comes.
+func (d *decoder) next() time.Time {
+	var t time.Time
+	for i := range d.held {
+		if h := &d.held[i]; h.key != 0 && (t.IsZero() || h.at.Before(t)) {
+			t = h.at
+		}
+	}
+	if t.IsZero() {
+		return t
+	}
+	return t.Add(holdFor)
+}
+
 // expire releases the advertisements whose scan response is overdue. Called for every event and, while no
-// events arrive, periodically.
+// events arrive, when next says.
 func (d *decoder) expire(now time.Time) {
 	for i := range d.held {
 		if h := &d.held[i]; h.key != 0 && (!d.active || now.Sub(h.at) >= holdFor) {
