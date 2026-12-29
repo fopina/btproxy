@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/yuzi-co/btproxy/internal/ble"
+	"github.com/yuzi-co/btproxy/internal/bleadv"
+	"github.com/yuzi-co/btproxy/internal/logx"
 )
 
 // encAdvEventRef is encAdvEvent as first written, field by field with enc.
@@ -46,5 +48,27 @@ func TestEncAdvEventMatchesEnc(t *testing.T) {
 	a := ble.Advert{Addr: 0xF09E4A123400, Data: data[:31]}
 	if n := testing.AllocsPerRun(100, func() { encAdvEvent(a) }); n != 1 {
 		t.Fatalf("%v allocations, want 1", n)
+	}
+}
+
+// A flood of new advertisements while Home Assistant has stopped reading: the ble_adv events are dropped once
+// dropLimit messages wait, like the advertisement batches, instead of overflowing the queue and closing the
+// connection as too slow.
+func TestAdvEventFloodDrops(t *testing.T) {
+	adv := bleadv.New(bleadv.Config{}, nil)
+	adv.Setup(0, nil, nil) // armed, as after the integration's first call
+	s := NewServer(Config{Name: "test", Adv: adv}, testAdapter{}, logx.Discard())
+	conn := &stuckConn{entered: make(chan struct{}), closed: make(chan struct{})}
+	c := newClient(s, conn, logx.Discard())
+	defer c.out.close()
+	c.servicesSubscribed, c.hello, c.proved = true, true, true
+	s.clients[c] = true
+	c.send(msgPingRequest, nil)
+	<-conn.entered // the writer holds that message and waits
+	for i := range 4 * outQueue {
+		s.onAdvert(ble.Advert{Addr: 1, Data: []byte{0x02, 0x01, 0x06, 0x03, 0xff, byte(i), byte(i >> 8)}})
+	}
+	if n := len(c.out.ch); !c.out.alive() || n != dropLimit {
+		t.Fatalf("alive %v with %d queued, want alive with %d", c.out.alive(), n, dropLimit)
 	}
 }

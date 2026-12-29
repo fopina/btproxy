@@ -317,10 +317,12 @@ func (s *Server) advEvent(a ble.Advert) []byte {
 	return encAdvEvent(a)
 }
 
-// sendAdvEvent queues an event from advEvent for c, if c asked for them. Called with Server.mu held.
+// sendAdvEvent queues an event from advEvent for c, if c asked for them. Like an advertisement batch it may be
+// dropped: a flood of advertisements while Home Assistant reads slowly loses events rather than the
+// connection. Called with Server.mu held.
 func (c *client) sendAdvEvent(ev []byte) {
 	if c.setUp() && c.servicesSubscribed {
-		c.send(msgHomeassistantActionRequest, ev)
+		c.sendDroppable(msgHomeassistantActionRequest, ev)
 	}
 }
 

@@ -86,8 +86,8 @@ func (c *client) send(typ uint32, payload []byte) {
 	c.out.queue(outMsg{typ: typ, payload: payload}, false)
 }
 
-// sendDroppable queues a message that may be lost, an advertisement batch or a log line, unless dropLimit
-// messages are already waiting. It reports whether the message was queued.
+// sendDroppable queues a message that may be lost, an advertisement batch, a ble_adv event or a log line,
+// unless dropLimit messages are already waiting. It reports whether the message was queued.
 func (c *client) sendDroppable(typ uint32, payload []byte) bool {
 	return c.out.queue(outMsg{typ: typ, payload: payload}, true)
 }
