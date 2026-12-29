@@ -127,9 +127,10 @@ type Adapter struct {
 	scan  ble.ScanCell  // the mode and status reported; ActiveOnly once the kernel turns out to have no advertisement monitors
 	pause ble.ScanPause // connects in progress, during which discovery must not start
 
-	mu     sync.Mutex
-	scanFn func(ble.Advert)
-	conns  map[uint64]*conn
+	scanFn atomic.Pointer[func(ble.Advert)] // nil while not scanning; read without mu on every advertisement
+
+	mu    sync.Mutex
+	conns map[uint64]*conn
 
 	// Supervisor state: the supervisor goroutine alone writes these, except where noted.
 	present     bool   // the controller exists (mu)
@@ -361,31 +362,25 @@ func (a *Adapter) runSource(s advSource) {
 }
 
 // advert delivers one advertisement. The callback runs without a.mu: the API server calls Scan and stop with
-// its own lock held, which the callback takes too.
+// its own lock held, which the callback takes too. Nor does it take a.mu to find the callback, which the mgmt
+// reader, the supervisor and connects hold.
 func (a *Adapter) advert(ad ble.Advert) {
 	a.lastAdvert.Store(time.Now().UnixNano())
-	a.mu.Lock()
-	fn := a.scanFn
-	a.mu.Unlock()
-	if fn != nil {
-		fn(ad)
+	if fn := a.scanFn.Load(); fn != nil {
+		(*fn)(ad)
 	}
 }
 
 // Scan implements ble.Adapter.
 func (a *Adapter) Scan(fn func(ble.Advert)) (func(), error) {
-	a.mu.Lock()
-	a.scanFn = fn
-	a.mu.Unlock()
+	a.scanFn.Store(&fn)
 	a.lastAdvert.Store(time.Now().UnixNano())
 	a.scan.SetState(ble.ScanStarting)
 	a.kickSupervisor()
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			a.mu.Lock()
-			a.scanFn = nil
-			a.mu.Unlock()
+			a.scanFn.Store(nil)
 			a.kickSupervisor()
 		})
 	}, nil
@@ -447,7 +442,7 @@ func (a *Adapter) checkStack() {
 
 func (a *Adapter) reconcile() {
 	a.mu.Lock()
-	present, needSetup, want := a.present, a.needSetup, a.scanFn != nil
+	present, needSetup, want := a.present, a.needSetup, a.scanFn.Load() != nil
 	noSource := a.source == nil
 	a.mu.Unlock()
 	connecting := a.pause.Connecting()
