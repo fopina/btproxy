@@ -165,6 +165,9 @@ func (a *Adapter) supervise() {
 	}
 }
 
+// reconcileHook, set only by tests, runs in reconcile right after the match rules are updated.
+var reconcileHook atomic.Pointer[func()]
+
 // reconcile brings the scanner to the wanted state: powers the adapter on, (re)starts discovery or the
 // monitor when the mode changed or BlueZ lost them, stops scanning when nobody listens, and restarts
 // discovery that has stalled. First it updates the match rules, so after a fallback from raw advertisements
@@ -172,6 +175,9 @@ func (a *Adapter) supervise() {
 func (a *Adapter) reconcile() {
 	if err := a.syncMatches(); err != nil {
 		a.log.Warn("scanner", "op", "D-Bus match rule", "err", err)
+	}
+	if h := reconcileHook.Load(); h != nil {
+		(*h)()
 	}
 	paused, release := a.pause.Take()
 	defer release() // once scanning is stopped, or cannot be
@@ -495,6 +501,14 @@ func (g *restartGate) claimAfter(every time.Duration) bool {
 
 func (a *Adapter) arm(mode ble.ScanMode, epoch int) error {
 	quiet := a.quiet()
+	if !quiet {
+		// Discovery is about to report every advertisement again, so the rule for every device's properties must
+		// be back first. reconcile updated the rules before it read the state, but the monitor may have failed
+		// in between.
+		if err := a.syncMatches(); err != nil {
+			a.log.Warn("scanner", "op", "D-Bus match rule", "err", err)
+		}
+	}
 	logf := a.log.Info
 	if !a.pausedAt.IsZero() || a.gapRearm { // after every connect or gap: only worth a line when debugging
 		logf = a.log.Debug

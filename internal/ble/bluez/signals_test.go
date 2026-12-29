@@ -135,6 +135,50 @@ func TestFallbackMatches(t *testing.T) {
 	bletest.WaitFor(t, "BlueZ advertisement", func() bool { g := got(); return len(g) > 1 && g[len(g)-1] == -67 })
 }
 
+// TestFallbackDuringReconcile: when the monitor fails while reconcile runs, after it has updated the match rules,
+// the rule for every device still comes back before discovery reports duplicates again.
+func TestFallbackDuringReconcile(t *testing.T) {
+	src := newFakeRaw()
+	useRaw(t, src)
+	a, bz, _ := openRawTest(t, RawOn, false)
+	bz.advertise()
+	src.ads <- ble.Advert{Addr: 1, RSSI: -50}
+	bletest.WaitFor(t, "rule for every device dropped", func() bool { return !allDevices(a) })
+
+	var ruleAtFilter atomic.Int32 // 0 not seen, 1 rule there, 2 rule missing
+	bz.mu.Lock()
+	bz.onFilter = func(dup bool) {
+		if !dup {
+			return
+		}
+		if allDevices(a) {
+			ruleAtFilter.CompareAndSwap(0, 1)
+		} else {
+			ruleAtFilter.CompareAndSwap(0, 2)
+		}
+	}
+	bz.mu.Unlock()
+	var fired atomic.Bool
+	hook := func() {
+		if !fired.CompareAndSwap(false, true) {
+			return
+		}
+		src.fail <- errors.New("read: network is down")
+		bletest.WaitFor(t, "monitor dropped", func() bool {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return a.raw == nil
+		})
+	}
+	reconcileHook.Store(&hook)
+	t.Cleanup(func() { reconcileHook.Store(nil) })
+
+	bletest.WaitFor(t, "discovery with DuplicateData", func() bool { return ruleAtFilter.Load() != 0 })
+	if ruleAtFilter.Load() != 1 {
+		t.Fatal("discovery reported duplicates before the rule for every device came back")
+	}
+}
+
 // TestNoOrphan: a property change for a device BlueZ has removed does not bring it back into the cache.
 func TestNoOrphan(t *testing.T) {
 	addr := startBus(t)
