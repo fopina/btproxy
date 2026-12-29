@@ -49,6 +49,7 @@ func fieldText(fs []field, num int) string {
 }
 
 func TestUpdateEntityListed(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{}, withConfig(Config{Name: "test", Update: &fakeUpdates{}}))
 	e, ok := tc.listAll()["firmware"]
 	if !ok || e.typ != msgListEntitiesUpdateResponse {
@@ -74,6 +75,7 @@ func (tc *testClient) expectUpdate(missing bool) []field {
 }
 
 func TestUpdateEntityState(t *testing.T) {
+	t.Parallel()
 	src := &fakeUpdates{}
 	tc := startServer(t, testAdapter{}, withConfig(Config{Name: "test", Update: src}))
 	tc.send(msgSubscribeStatesRequest, nil)
@@ -93,6 +95,7 @@ func TestUpdateEntityState(t *testing.T) {
 }
 
 func TestUpdateCommands(t *testing.T) {
+	t.Parallel()
 	src := &fakeUpdates{}
 	tc := startServer(t, testAdapter{}, withConfig(Config{Name: "test", Update: src}))
 	command := func(key uint32, cmd uint64) {

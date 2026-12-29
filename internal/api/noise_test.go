@@ -43,6 +43,7 @@ func unhex(t *testing.T, s string) []byte {
 // TestNoiseRespondVector checks the responder against a transcript made with the Python noiseprotocol
 // package (the one aioesphomeapi uses), with the keys above and ESPHome's prologue for an empty client hello.
 func TestNoiseRespondVector(t *testing.T) {
+	t.Parallel()
 	msg1 := unhex(t, "79a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51af6140b42e9427aa9d3e7d6d9506e1613")
 	reply, recv, send, err := noiseRespond(testPSK, []byte("NoiseAPIInit\x00\x00"), msg1, testResponderE)
 	if err != nil {
@@ -66,6 +67,7 @@ func TestNoiseRespondVector(t *testing.T) {
 }
 
 func TestNoiseRespondWrongKey(t *testing.T) {
+	t.Parallel()
 	msg1 := unhex(t, "79a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51af6140b42e9427aa9d3e7d6d9506e1613")
 	if _, _, _, err := noiseRespond(seq(1), []byte("NoiseAPIInit\x00\x00"), msg1, nil); !errors.Is(err, errNoiseMAC) {
 		t.Fatalf("err = %v, want a MAC failure", err)
@@ -159,6 +161,7 @@ func (nc *noiseClient) read() (uint16, []byte) {
 }
 
 func TestNoiseSession(t *testing.T) {
+	t.Parallel()
 	c := startNoiseServer(t, testPSK)
 	nc, hello, _ := noiseHandshakeAsClient(t, c, testPSK)
 	if want := "\x01test\x00aabbcc001122\x00"; string(hello) != want {
@@ -190,6 +193,7 @@ func TestNoiseSession(t *testing.T) {
 }
 
 func TestNoiseWrongKey(t *testing.T) {
+	t.Parallel()
 	c := startNoiseServer(t, testPSK)
 	_, _, msg2 := noiseHandshakeAsClient(t, c, seq(1))
 	if want := "\x01Handshake MAC failure"; string(msg2) != want {
@@ -237,6 +241,7 @@ func TestNoiseSetupTimeouts(t *testing.T) {
 // one can replay it and complete the handshake without the key. Connections that do so and send nothing more
 // must not keep a client with the key out of a full server.
 func TestNoiseReplayEvictable(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Name: "test", MAC: "AA:BB:CC:00:11:22", EncryptionKey: testPSK}
 	s, addr := newTestServer(t, testAdapter{}, withConfig(cfg),
 		withSetup(func(s *Server) { s.perHostMax = maxClients + 1 })) // the clients all come from one host
@@ -275,6 +280,7 @@ func TestNoiseReplayEvictable(t *testing.T) {
 // TestNoisePlaintextClient: a plaintext client gets a frame starting with the Noise indicator, which
 // aioesphomeapi reports as "Connection requires encryption".
 func TestNoisePlaintextClient(t *testing.T) {
+	t.Parallel()
 	c := startNoiseServer(t, testPSK)
 	c.Write(AppendFrame(nil, msgHelloRequest, nil))
 	got, _ := io.ReadAll(c)
@@ -286,6 +292,7 @@ func TestNoisePlaintextClient(t *testing.T) {
 // TestPlaintextNoiseClient: a Noise client on a plaintext server gets the plaintext indicator back, which
 // aioesphomeapi reports as "The device is using plaintext protocol".
 func TestPlaintextNoiseClient(t *testing.T) {
+	t.Parallel()
 	c := startNoiseServer(t, nil)
 	c.Write([]byte{0x01, 0x00, 0x00})
 	got, _ := io.ReadAll(c)
@@ -297,6 +304,7 @@ func TestPlaintextNoiseClient(t *testing.T) {
 // TestNoiseQueueOrder queues messages of varying size faster than the writer sends them: the writer, which
 // encrypts several into one write, must keep them in order, or the client's nonces would not match.
 func TestNoiseQueueOrder(t *testing.T) {
+	t.Parallel()
 	a, b := net.Pipe()
 	defer b.Close()
 	c := newClient(&Server{cfg: Config{EncryptionKey: testPSK}}, a, logx.Discard())
@@ -319,6 +327,7 @@ func TestNoiseQueueOrder(t *testing.T) {
 
 // With encryption, connections whose handshake fails have proved nothing either: they warn at most once a minute.
 func TestFailedHandshakesWarnOnce(t *testing.T) {
+	t.Parallel()
 	var logs logBuffer
 	l := newPipeListener()
 	s := NewServer(Config{Name: "test", EncryptionKey: testPSK}, testAdapter{}, logx.New(&logs, logx.LevelInfo, nil))

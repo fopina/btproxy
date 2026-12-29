@@ -99,6 +99,7 @@ var newKey = base64.StdEncoding.EncodeToString(seq(0x40))
 // Home Assistant's path for a device without a key: device info over plaintext says the device is
 // provisionable, then a session with the all-zeros key carries the new key.
 func TestProvisionOverZeroKey(t *testing.T) {
+	t.Parallel()
 	rec := &keyRecorder{}
 	tc := dialServer(t, testAdapter{}, withConfig(Config{Name: "test", SetKey: rec.set}))
 	tc.send(msgHelloRequest, nil)
@@ -129,6 +130,7 @@ func TestProvisionOverZeroKey(t *testing.T) {
 
 // A key in plaintext is refused, though ESPHome still takes it until 2027.2.
 func TestProvisionRefusedInPlaintext(t *testing.T) {
+	t.Parallel()
 	rec := &keyRecorder{}
 	tc := dialServer(t, testAdapter{}, withConfig(Config{Name: "test", SetKey: rec.set}))
 	tc.send(msgHelloRequest, nil)
@@ -145,6 +147,7 @@ func TestProvisionRefusedInPlaintext(t *testing.T) {
 // Without a key store the proxy claims no encryption support, so Home Assistant does not try, and a client with
 // the all-zeros key is told encryption is not configured.
 func TestNotProvisionable(t *testing.T) {
+	t.Parallel()
 	tc := dialServer(t, testAdapter{}, withConfig(Config{Name: "test"}))
 	tc.send(msgHelloRequest, nil)
 	tc.expect(msgHelloResponse)
@@ -163,6 +166,7 @@ func TestNotProvisionable(t *testing.T) {
 
 // With a key, a client that has it can replace or clear it; the all-zeros key gets nowhere.
 func TestReplaceAndClearKey(t *testing.T) {
+	t.Parallel()
 	rec := &keyRecorder{}
 	c := startKeyServer(t, testPSK, rec)
 	nc, _, _ := noiseHandshakeAsClient(t, c, testPSK)
@@ -191,6 +195,7 @@ func TestReplaceAndClearKey(t *testing.T) {
 }
 
 func TestBadKeysRefused(t *testing.T) {
+	t.Parallel()
 	rec := &keyRecorder{}
 	c := startKeyServer(t, testPSK, rec)
 	nc, _, _ := noiseHandshakeAsClient(t, c, testPSK)
@@ -213,6 +218,7 @@ func TestBadKeysRefused(t *testing.T) {
 
 // A key server without SetKey refuses changes.
 func TestKeyFixed(t *testing.T) {
+	t.Parallel()
 	c := startKeyServer(t, testPSK, nil)
 	nc, _, _ := noiseHandshakeAsClient(t, c, testPSK)
 	helloNoise(t, nc)
@@ -224,6 +230,7 @@ func TestKeyFixed(t *testing.T) {
 // A Bluetooth message sent to the clients while Home Assistant opens its session with the all-zeros key must
 // not reach it in plaintext ahead of the server hello, which would break the handshake.
 func TestProvisionHandshakeNotBroadcastTo(t *testing.T) {
+	t.Parallel()
 	rec := &keyRecorder{}
 	tc := dialServer(t, testAdapter{}, withConfig(Config{Name: "test", SetKey: rec.set}))
 	waitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })

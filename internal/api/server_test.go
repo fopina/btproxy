@@ -185,6 +185,7 @@ func (tc *testClient) connect() []field {
 // TestLinkLostWhileConnecting drops the link after the backend has connected but before the server has taken
 // the connection: the slot must be freed and the client told it is not connected.
 func TestLinkLostWhileConnecting(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{connect: func(ev ble.Events) (ble.Conn, error) {
 		ev.Disconnected(errors.New("link lost"))
 		return &testConn{}, nil
@@ -201,6 +202,7 @@ func TestLinkLostWhileConnecting(t *testing.T) {
 // TestWritesInOrder sends 50 writes without response back to back; they must reach the device in order even
 // when the backend takes a varying time per write.
 func TestWritesInOrder(t *testing.T) {
+	t.Parallel()
 	tconn := &testConn{delay: func(i int) time.Duration { return time.Duration(i%7) * time.Millisecond }}
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return tconn, nil }})
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
@@ -232,6 +234,7 @@ func TestWritesInOrder(t *testing.T) {
 // that pulses a characteristic and leaves does. The writes must reach the device before the link is dropped,
 // as they do through an ESP32 proxy, even though the backend is slow to carry them out.
 func TestWritesBeforeDisconnect(t *testing.T) {
+	t.Parallel()
 	tconn := &testConn{delay: func(int) time.Duration { return 50 * time.Millisecond }}
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return tconn, nil }})
 	if r := tc.connect(); fieldValue(r, 2) != 1 {
@@ -283,6 +286,7 @@ func TestWritesBeforeDisconnect(t *testing.T) {
 // TestDisconnectNotBlocked checks that a disconnect goes through while a GATT request hangs on the device,
 // once it has waited for the request for disconnectDrain.
 func TestDisconnectNotBlocked(t *testing.T) {
+	t.Parallel()
 	tconn := &testConn{stuck: make(chan struct{})}
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) { return tconn, nil }},
 		withSetup(func(s *Server) { s.disconnectDrain = 50 * time.Millisecond }))
@@ -325,6 +329,7 @@ func TestDisconnectNotBlocked(t *testing.T) {
 // TestLastClientLeavesWhileConnecting closes the only client while a connect is still running: the connection
 // must be dropped when it completes, not kept on a slot nobody will free.
 func TestLastClientLeavesWhileConnecting(t *testing.T) {
+	t.Parallel()
 	release, disconnected := make(chan struct{}), make(chan struct{})
 	tconn := &testConn{stuck: disconnected}
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) {
@@ -349,6 +354,7 @@ func TestLastClientLeavesWhileConnecting(t *testing.T) {
 // TestConnectAfterClientLeft runs a connect whose client went away before it started, as happens when the
 // request and the close arrive in one packet: the connect must be refused, not made for nobody.
 func TestConnectAfterClientLeft(t *testing.T) {
+	t.Parallel()
 	var connects atomic.Int32
 	s := NewServer(Config{Name: "test"}, testAdapter{connect: func(ble.Events) (ble.Conn, error) {
 		connects.Add(1)
@@ -385,6 +391,7 @@ func TestConnectAfterClientLeft(t *testing.T) {
 // TestWithdrawnConnectNotRecorded withdraws a connect that then completes: it is neither a success nor a
 // failure, so the success rate must stay unknown.
 func TestWithdrawnConnectNotRecorded(t *testing.T) {
+	t.Parallel()
 	entered, release, disconnected := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
 	tconn := &testConn{stuck: disconnected}
 	tc := startServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) {
@@ -421,6 +428,7 @@ func TestWithdrawnConnectNotRecorded(t *testing.T) {
 // first connect fail. Its failure was reported by the disconnect: reporting it again would fail the second connect
 // in Home Assistant, and counting it would lower the success rate for a connect nobody wanted.
 func TestWithdrawnConnectFailureNotReported(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	entered := make(chan struct{}, 2)
 	release1, release2, failed := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -465,6 +473,7 @@ func (svcConn) Services() ([]ble.Service, error) {
 // TestHelloVersionKept sends a second Hello with an older API version: it is answered, as ESPHome answers
 // it, but the version from the first one stays, so the GATT worker never sees it change.
 func TestHelloVersionKept(t *testing.T) {
+	t.Parallel()
 	tc := dialServer(t, testAdapter{connect: func(ble.Events) (ble.Conn, error) {
 		return svcConn{&testConn{}}, nil
 	}})
@@ -505,6 +514,7 @@ func TestHelloVersionKept(t *testing.T) {
 // TestConnectWithdrawn checks what Events.Withdrawn tells a backend that retries: false while the connect is
 // wanted, true once a disconnect is requested.
 func TestConnectWithdrawn(t *testing.T) {
+	t.Parallel()
 	asked, answer := make(chan struct{}), make(chan bool, 2)
 	tc := startServer(t, testAdapter{connect: func(ev ble.Events) (ble.Conn, error) {
 		answer <- ev.Withdrawn()
@@ -535,6 +545,7 @@ func TestConnectWithdrawn(t *testing.T) {
 // TestBTMAC reports the configured Bluetooth address instead of the adapter's, which may have none: Home
 // Assistant tells proxies apart by it.
 func TestBTMAC(t *testing.T) {
+	t.Parallel()
 	str := func(fs []field, num int) string {
 		for _, f := range fs {
 			if int(f.num) == num {
@@ -566,6 +577,7 @@ func TestBTMAC(t *testing.T) {
 // A client gets Bluetooth messages sent to the clients only once it has sent Hello, as with ESPHome. Before
 // Hello it may only ping; anything else closes it.
 func TestBeforeHello(t *testing.T) {
+	t.Parallel()
 	tc := dialServer(t, testAdapter{})
 	waitFor(t, "the client", func() bool { return clientCount(tc.s) == 1 })
 	tc.s.broadcast(msgBTGATTNotifyDataResponse, encAddrHandleData(testAddr, 1, []byte{1}))

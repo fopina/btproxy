@@ -20,6 +20,7 @@ func (restartAdapter) Restarts() uint64 { return 7 }
 // TestSensorKeys checks that entity keys are ESPHome's FNV-1 hash of the object id, so they never change,
 // and unique.
 func TestSensorKeys(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Name: "test"}, restartAdapter{}, logx.Discard())
 	seen := map[uint32]string{}
 	for _, en := range s.entities {
@@ -65,6 +66,7 @@ func (tc *testClient) listEntities() map[string][]field {
 }
 
 func TestListSensors(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	got := tc.listEntities()
 	for _, id := range []string{"uptime", "connection_attempts", "connections_made", "connection_success_rate",
@@ -137,6 +139,7 @@ func (tc *testClient) stateBecomes(id string, want float32) map[uint32]float32 {
 // TestSensorStates subscribes to states, then connects once successfully and once not: states are sent on
 // subscribe and after each connect.
 func TestSensorStates(t *testing.T) {
+	t.Parallel()
 	var fail atomic.Bool
 	tc := startServer(t, restartAdapter{testAdapter{connect: func(ble.Events) (ble.Conn, error) {
 		if fail.Load() {
@@ -185,6 +188,7 @@ func TestSensorStates(t *testing.T) {
 
 // TestConnSuccessWindow checks that the success rate covers only the latest connWindow connects.
 func TestConnSuccessWindow(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())
 	for range connWindow {
 		s.recordConnect(false)
@@ -199,6 +203,7 @@ func TestConnSuccessWindow(t *testing.T) {
 
 // TestAdvertStats counts advertisements, their rate, and the ones dropped for a client that is behind.
 func TestAdvertStats(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Name: "test"}, testAdapter{}, logx.Discard())
 	c := &client{s: s, c: discardConn{}, log: s.log, advSubscribed: true}
 	c.out.init(c.c, c.log, false)
@@ -219,6 +224,7 @@ func TestAdvertStats(t *testing.T) {
 }
 
 func TestMemorySensor(t *testing.T) {
+	t.Parallel()
 	if _, ok := rssMiB(); !ok {
 		t.Skip("no /proc/self/statm")
 	}
@@ -233,6 +239,7 @@ func TestMemorySensor(t *testing.T) {
 }
 
 func TestEncSensorState(t *testing.T) {
+	t.Parallel()
 	fs, err := fields(encSensorState(0x12345678, 1.5, true))
 	if err != nil {
 		t.Fatal(err)
@@ -251,6 +258,7 @@ func TestEncSensorState(t *testing.T) {
 // subscribed client must never get a value older than one it has already been sent, or it would keep a
 // stale state until the next push.
 func TestStatesInOrder(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	tc.send(msgSubscribeStatesRequest, nil)
 	tc.stateOf("connection_attempts") // subscribed: the initial states have been sent

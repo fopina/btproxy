@@ -19,9 +19,10 @@ const maxStateText = 255
 // scanSwitchID is the object id of the scanning switch.
 const scanSwitchID = "scanning"
 
-// restartDropTimeout bounds the wait for connections to drop before a restart. A variable, so the tests can
-// shorten it. A stuck Bluetooth stack is the likely reason for the restart, so it must not be able to stop it.
-var restartDropTimeout = 5 * time.Second
+// restartDropTimeout bounds the wait for connections to drop before a restart (Server.restartDropTimeout, so the
+// tests can shorten it). A stuck Bluetooth stack is the likely reason for the restart, so it must not be able to
+// stop it.
+const restartDropTimeout = 5 * time.Second
 
 // entity is one entity of the proxy's device, of any kind. Each kind encodes its own ListEntities message
 // and state message; the loops over the entities do not know the kinds.
@@ -167,7 +168,7 @@ func (s *Server) restartProxy(c *client) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(restartDropTimeout):
+	case <-time.After(s.restartDropTimeout):
 		c.log.Warn("restarting with connections still dropping")
 	}
 	s.cfg.Restart()

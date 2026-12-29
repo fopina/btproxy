@@ -34,6 +34,7 @@ func (tc *testClient) expectState(state ble.ScanState, mode, configured ble.Scan
 // TestScannerStateActiveOnly checks that an adapter without mode support reports active scanning and
 // keeps doing so when asked for passive.
 func TestScannerStateActiveOnly(t *testing.T) {
+	t.Parallel()
 	tc := startServer(t, testAdapter{})
 	tc.subscribeAdverts()
 	tc.expectState(ble.ScanRunning, ble.ScanActive, ble.ScanActive)
@@ -45,6 +46,7 @@ func TestScannerStateActiveOnly(t *testing.T) {
 // report the failure, the connection must be reported down and its slot freed, and scanning must resume
 // when the adapter returns.
 func TestScannerModeAndLoss(t *testing.T) {
+	t.Parallel()
 	a := &fake.Adapter{}
 	tc := startServer(t, a) // configured passive (the zero Config)
 	tc.subscribeAdverts()

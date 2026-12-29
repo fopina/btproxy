@@ -8,6 +8,7 @@ import (
 
 // Metrics reads the counters the sensors use; restarts only for an adapter that counts them.
 func TestMetricsSnapshot(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Name: "test", MaxConnections: 3}, restartAdapter{}, logx.Discard())
 	s.stats.connTried.Add(2)
 	s.recordConnect(true)
