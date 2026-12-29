@@ -3,7 +3,7 @@
 #
 #   contrib/linux/package.sh <version> <output dir> <arch>=<binary>...
 #
-# arch is amd64, arm64 or armv7, as in the release's file names. Needs Go, which runs nfpm. Run from the repository
+# arch is amd64, arm64 or armv7, as in the release's file names. Needs Go, which builds nfpm. Run from the repository
 # root.
 set -eu
 
@@ -15,8 +15,11 @@ version=$1
 out=$2
 shift 2
 mkdir -p "$out"
-config=$(mktemp)
-trap 'rm -f "$config"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+config=$work/nfpm.yaml
+# Built once for all the packages, for this machine whatever GOOS and GOARCH the caller has set.
+GOBIN=$work GOOS='' GOARCH='' GOARM='' GOMIPS='' go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
 for pair; do
 	arch=${pair%%=*}
 	case $arch in
@@ -26,8 +29,7 @@ for pair; do
 	# nfpm expands the environment in some fields only, and not in a file's source.
 	sed "s|@BINARY@|${pair#*=}|" contrib/linux/nfpm.yaml >"$config"
 	for format in deb rpm; do
-		VERSION=$version ARCH=$nfpm_arch \
-			go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package \
-			--config "$config" --packager "$format" --target "$out/btproxy-linux-$arch.$format"
+		VERSION=$version ARCH=$nfpm_arch "$work/nfpm" package --config "$config" --packager "$format" \
+			--target "$out/btproxy-linux-$arch.$format"
 	done
 done
